@@ -6,7 +6,8 @@ What changed for people using Snagster, per version.
 
 - **Help > Getting started and What's new are in your language**: their paragraphs were English
   in every language; they are now translated into all 85, and the shortcuts in them are written
-  the way your system writes them (⌘C on a Mac).
+  the way your system writes them (⌘C on a Mac, also in Chinese and Japanese text). The Picture
+  quality names in Settings (Small file, Good, High, Best) are translated too.
 
 ## 0.10.9 — 2026-11-22
 
