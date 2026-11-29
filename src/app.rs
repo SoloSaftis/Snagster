@@ -630,6 +630,12 @@ pub struct SnagApp {
 impl SnagApp {
     pub fn new(cc: &eframe::CreationContext<'_>, screenshot: Option<PathBuf>, open: Option<PathBuf>) -> Self {
         crate::panel::round_window_corners(cc);
+        // The dialogs and Settings belong to this window (`win_dialog`).
+        #[cfg(windows)]
+        crate::win_dialog::set_main({
+            use raw_window_handle::HasWindowHandle as _;
+            cc.window_handle().ok().map(|h| h.as_raw())
+        });
         let check_run = screenshot.is_some() || UI_TEST.load(Ordering::Relaxed);
         let settings = Settings::load(check_run);
         setup_style(&cc.egui_ctx, settings.appearance);
