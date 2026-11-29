@@ -14,6 +14,8 @@ Windows · Mac · Linux · 86 languages · works offline · written in Rust · f
 
 <img src="assets/screenshots/snagster.png" alt="Snagster: the ribbon with tabs and tools at the top, drawing tools on the left, the picture with arrows, steps and a callout in the middle, options on the right" width="900">
 
+Snagster is free. If it saves you time, you can [☕ buy me a coffee](https://buymeacoffee.com/solosaftis).
+
 </div>
 
 ## What it does
