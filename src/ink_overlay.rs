@@ -355,6 +355,38 @@ fn bands(area: Area, row: usize, max: usize) -> Vec<(i64, i64)> {
     out
 }
 
+/// One visual an X screen offers.
+#[cfg(any(target_os = "linux", test))]
+struct VisualInfo {
+    depth: u8,
+    true_color: bool,
+    /// Red, green and blue masks.
+    masks: (u32, u32, u32),
+    id: u32,
+}
+
+/// The visual a see-through overlay draws with: 32 bits deep, TrueColor, with the red, green
+/// and blue bytes where `compose` puts them (the top byte is alpha).
+#[cfg(any(target_os = "linux", test))]
+fn argb_visual(visuals: impl Iterator<Item = VisualInfo>) -> Option<u32> {
+    visuals.filter(|v| v.depth == 32 && v.true_color && v.masks == (0xff_0000, 0xff00, 0xff)).map(|v| v.id).next()
+}
+
+/// A window manager's frame on the desktop: X gives its inside's corner and size, and the
+/// border goes round both.
+#[cfg(any(target_os = "linux", test))]
+fn frame_rect(inside: (i16, i16), size: (u16, u16), border: u16) -> (i32, i32, u32, u32) {
+    let b = border as i32;
+    (inside.0 as i32 - b, inside.1 as i32 - b, size.0 as u32 + 2 * b as u32, size.1 as u32 + 2 * b as u32)
+}
+
+/// Whether X11 can hold a window over the monitor `r`: X counts positions in 16 bits.
+#[cfg(any(target_os = "linux", test))]
+fn x11_fits(r: (i32, i32, u32, u32)) -> bool {
+    let max = i16::MAX as i64;
+    r.2 > 0 && r.3 > 0 && (r.0 as i64).abs() <= max && (r.1 as i64).abs() <= max && r.0 as i64 + r.2 as i64 <= max && r.1 as i64 + r.3 as i64 <= max
+}
+
 /// The keycode that types `sym` in an X keyboard map (`per` keysyms for each keycode from
 /// `min`).
 #[cfg(any(target_os = "linux", test))]
@@ -368,6 +400,13 @@ fn keycode_for(syms: &[u32], per: usize, min: u8, sym: u32) -> Option<u8> {
 #[cfg(any(target_os = "macos", test))]
 fn desk_from_cocoa(r: (f64, f64, f64, f64), main_h: f64) -> (i32, i32, u32, u32) {
     (r.0.round() as i32, (main_h - r.1 - r.3).round() as i32, r.2.round().max(0.0) as u32, r.3.round().max(0.0) as u32)
+}
+
+/// Which of the ink's keys a Mac key press is: (Esc, Z). Esc by its key code (the same on every
+/// layout), Z by what it types, so ⌘Z is where the layout has its Z.
+#[cfg(any(target_os = "macos", test))]
+fn mac_keys(key_code: u16, chars: &str) -> (bool, bool) {
+    (key_code == 0x35, chars.eq_ignore_ascii_case("z"))
 }
 
 /// Whether the desktop point `p` is in `r` (x, y, w, h).
@@ -944,6 +983,21 @@ mod tests {
         assert_eq!(keycode_for(&syms, 1, 8, 0xff1b), Some(10), "one keysym each");
     }
 
+    #[test]
+    fn x11_draws_with_a_32_bit_truecolor_visual_and_finds_the_frame() {
+        let v = |depth, true_color, masks, id| VisualInfo { depth, true_color, masks, id };
+        let argb = (0xff_0000, 0xff00, 0xff);
+        assert_eq!(argb_visual([v(24, true, argb, 1), v(32, false, argb, 2), v(32, true, (0xff, 0xff00, 0xff_0000), 3), v(32, true, argb, 4)].into_iter()), Some(4));
+        assert_eq!(argb_visual([v(24, true, argb, 1)].into_iter()), None, "no 32-bit visual: no overlay");
+        assert_eq!(frame_rect((100, 50), (800, 600), 0), (100, 50, 800, 600));
+        assert_eq!(frame_rect((100, 50), (800, 600), 2), (98, 48, 804, 604), "the border goes round");
+        assert!(x11_fits((0, 0, 3840, 2160)));
+        assert!(x11_fits((-1920, -1080, 1920, 1080)));
+        assert!(!x11_fits((0, 0, 40_000, 1000)), "wider than X can place");
+        assert!(!x11_fits((30_000, 0, 3840, 2160)));
+        assert!(!x11_fits((0, 0, 0, 10)));
+    }
+
     /// macOS counts y up from the bottom of the main screen; the desktop (Core Graphics, the
     /// screen copies, the ink) counts down from its top.
     #[test]
@@ -964,6 +1018,20 @@ mod tests {
         assert!(inside(app, [399.5, 249.5]));
         assert!(!inside(app, [400.0, 100.0]), "right edge not included");
         assert!(!inside(app, [99.9, 100.0]));
+    }
+
+    #[test]
+    fn mac_keys_are_esc_by_key_code_and_z_by_what_it_types() {
+        assert_eq!(mac_keys(0x35, "\u{1b}"), (true, false), "Esc");
+        assert_eq!(mac_keys(0x06, "z"), (false, true), "Z on a US layout");
+        assert_eq!(mac_keys(0x10, "z"), (false, true), "Z where a German layout has it (the Y key)");
+        assert_eq!(mac_keys(0x06, "y"), (false, false), "the US Z key on a German layout types y");
+        assert_eq!(mac_keys(0x06, "Z"), (false, true));
+        // ⌘Z undoes, ⌘⇧Z and ⌘⌥Z don't, and nothing is taken while Snagster is in front.
+        let (esc, z) = mac_keys(0x06, "z");
+        assert!(hook_takes(false, esc, z, true, false, false));
+        assert!(!hook_takes(false, esc, z, true, true, false));
+        assert!(!hook_takes(false, esc, z, true, false, true));
     }
 
     #[test]

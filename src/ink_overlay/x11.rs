@@ -13,7 +13,7 @@ use super::Paint;
 use crate::ink::Space;
 use std::os::fd::AsRawFd;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 use x11rb::connection::{Connection, RequestConnection};
 use x11rb::protocol::Event;
@@ -26,6 +26,12 @@ type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
 static STARTED: AtomicBool = AtomicBool::new(false);
 
+/// What the overlay's thread last found (`visual`): unknown while it doesn't run.
+static LIVE: AtomicU8 = AtomicU8::new(LIVE_UNKNOWN);
+const LIVE_UNKNOWN: u8 = 0;
+const LIVE_NO: u8 = 1;
+const LIVE_YES: u8 = 2;
+
 /// Keysyms of the keys the overlay takes while drawing.
 const XK_ESCAPE: u32 = 0xff1b;
 const XK_Z: u32 = 0x7a;
@@ -34,6 +40,13 @@ const XK_Z: u32 = 0x7a;
 /// server has a 32-bit TrueColor visual and the SHAPE extension. Asked again every few seconds
 /// (a compositor can be turned on and off), so the Studio tab always says what is true.
 pub fn can_overlay() -> bool {
+    // The overlay's thread checks every few seconds anyway: no X connection from the window's
+    // thread while it runs.
+    match LIVE.load(Ordering::Relaxed) {
+        LIVE_YES => return true,
+        LIVE_NO => return false,
+        _ => {}
+    }
     static SEEN: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
     let mut g = SEEN.lock().unwrap_or_else(|p| p.into_inner());
     if let Some((at, v)) = *g
@@ -59,13 +72,7 @@ fn visual(c: &RustConnection, n: usize) -> Option<Visualid> {
     if !composited || c.shape_query_version().ok().and_then(|k| k.reply().ok()).is_none() {
         return None;
     }
-    screen
-        .allowed_depths
-        .iter()
-        .filter(|d| d.depth == 32)
-        .flat_map(|d| d.visuals.iter())
-        .find(|v| v.class == VisualClass::TRUE_COLOR && v.red_mask == 0xff_0000 && v.green_mask == 0xff00 && v.blue_mask == 0xff)
-        .map(|v| v.visual_id)
+    super::argb_visual(screen.allowed_depths.iter().flat_map(|d| d.visuals.iter().map(move |v| super::VisualInfo { depth: d.depth, true_color: v.class == VisualClass::TRUE_COLOR, masks: (v.red_mask, v.green_mask, v.blue_mask), id: v.visual_id })))
 }
 
 /// Start the overlay's thread (once; it runs while Snagster runs and shows nothing while there
@@ -79,6 +86,7 @@ pub fn run() {
             eprintln!("snagster: the ink overlay stopped: {e}");
         }
         super::IN_CAPTURES.store(false, Ordering::Relaxed);
+        LIVE.store(LIVE_UNKNOWN, Ordering::Relaxed);
         // Draw again starts it again.
         STARTED.store(false, Ordering::SeqCst);
     });
@@ -128,12 +136,19 @@ impl Server {
         let cursor = c.generate_id()?;
         c.create_glyph_cursor(cursor, font, font, 34, 35, 0, 0, 0, 0xffff, 0xffff, 0xffff)?;
         c.close_font(font)?;
-        let (min, max) = (c.setup().min_keycode, c.setup().max_keycode);
-        let map = c.get_keyboard_mapping(min, max - min + 1)?.reply()?;
+        let mut x = Server { c, n, root, active, pid, cursor, esc: None, z: None, msb };
+        x.read_keys()?;
+        Ok(x)
+    }
+
+    /// Which keycodes type Escape and Z (again after the keyboard layout changes).
+    fn read_keys(&mut self) -> Res<()> {
+        let (min, max) = (self.c.setup().min_keycode, self.c.setup().max_keycode);
+        let map = self.c.get_keyboard_mapping(min, max - min + 1)?.reply()?;
         let per = map.keysyms_per_keycode as usize;
-        let esc = super::keycode_for(&map.keysyms, per, min, XK_ESCAPE);
-        let z = super::keycode_for(&map.keysyms, per, min, XK_Z);
-        Ok(Server { c, n, root, active, pid, cursor, esc, z, msb })
+        self.esc = super::keycode_for(&map.keysyms, per, min, XK_ESCAPE);
+        self.z = super::keycode_for(&map.keysyms, per, min, XK_Z);
+        Ok(())
     }
 
     fn make(&self, rect: (i32, i32, u32, u32), visual: Visualid, colormap: Colormap) -> Res<Overlay> {
@@ -187,8 +202,9 @@ impl Server {
         if active == 0 {
             return Ok((false, false, None));
         }
+        // Snagster's: its main window, or one of its dialogs (they carry its process id).
         let pid = c.get_property(false, active, self.pid, AtomEnum::CARDINAL, 0, 1)?.reply()?.value32().and_then(|mut v| v.next());
-        if pid != Some(std::process::id()) {
+        if active != crate::x11_dialog::main_window() && pid != Some(std::process::id()) {
             return Ok((false, false, None));
         }
         let shown = c.get_window_attributes(active)?.reply()?.map_state == MapState::VIEWABLE;
@@ -203,21 +219,21 @@ impl Server {
         }
         let g = c.get_geometry(frame)?.reply()?;
         let at = c.translate_coordinates(frame, self.root, 0, 0)?.reply()?;
-        let b = 2 * g.border_width as u32;
-        Ok((true, shown, Some((at.dst_x as i32, at.dst_y as i32, g.width as u32 + b, g.height as u32 + b))))
+        let frame = super::frame_rect((at.dst_x, at.dst_y), (g.width, g.height), g.border_width);
+        Ok((true, shown, Some(frame)))
     }
 
-    /// Take Esc and Ctrl+Z from every program (`on`), or give them back. Ctrl+Z also with Caps
-    /// Lock and Num Lock on, which X counts as modifiers.
+    /// Take Esc and Ctrl+Z from every program (`on`), or give them back: each also with Caps
+    /// Lock and Num Lock on, which X counts as modifiers. One grab per combination, never
+    /// AnyModifier: that fails as a whole where the desktop holds Ctrl+Esc (Plasma, Xfce).
     fn grab(&self, on: bool) {
+        let locks = [ModMask::from(0u16), ModMask::LOCK, ModMask::M2, ModMask::LOCK | ModMask::M2];
         let mut keys = Vec::new();
         if let Some(k) = self.esc {
-            keys.push((k, ModMask::ANY));
+            keys.extend(locks.map(|m| (k, m)));
         }
         if let Some(k) = self.z {
-            for m in [ModMask::CONTROL, ModMask::CONTROL | ModMask::LOCK, ModMask::CONTROL | ModMask::M2, ModMask::CONTROL | ModMask::LOCK | ModMask::M2] {
-                keys.push((k, m));
-            }
+            keys.extend(locks.map(|m| (k, m | ModMask::CONTROL)));
         }
         for (k, m) in keys {
             // Another program holding the same key is told to the event queue as an error,
@@ -226,12 +242,14 @@ impl Server {
         }
     }
 
-    /// Handle what the server sent; whether there was anything.
-    fn events(&self, overlays: &mut [Overlay]) -> Res<bool> {
-        let mut any = false;
+    /// Handle what the server sent: whether there was anything, and whether the keyboard map
+    /// changed.
+    fn events(&self, overlays: &mut [Overlay]) -> Res<(bool, bool)> {
+        let (mut any, mut remap) = (false, false);
         while let Some(ev) = self.c.poll_for_event()? {
             any = true;
             match ev {
+                Event::MappingNotify(e) if e.request == Mapping::KEYBOARD => remap = true,
                 Event::ButtonPress(e) if e.detail == 1 => {
                     let p = [e.root_x as f32, e.root_y as f32];
                     crate::ink::with(|i| {
@@ -267,7 +285,7 @@ impl Server {
                 _ => {}
             }
         }
-        Ok(any)
+        Ok((any, remap))
     }
 
     /// Wait up to `ms` for the server to send something.
@@ -279,7 +297,7 @@ impl Server {
 }
 
 fn main_loop() -> Res<()> {
-    let x = Server::open()?;
+    let mut x = Server::open()?;
     let mut overlays: Vec<Overlay> = Vec::new();
     // The visual and colormap while the overlay can work (checked every few seconds).
     let mut can: Option<(Visualid, Colormap)> = None;
@@ -292,9 +310,20 @@ fn main_loop() -> Res<()> {
         // Wake for the mouse at once, else a few times a second.
         let (on, fading) = crate::ink::with(|i| (i.on, i.fading(Instant::now())));
         let wait = if on || fading { 16 } else if overlays.iter().any(|o| o.paint.shown) { 50 } else { 120 };
-        if !x.events(&mut overlays)? {
+        let (any, mut remap) = x.events(&mut overlays)?;
+        if !any {
             x.wait(wait);
-            x.events(&mut overlays)?;
+            remap |= x.events(&mut overlays)?.1;
+        }
+        if remap {
+            // The keyboard layout changed: grab the keys where they are now.
+            if grabbed {
+                x.grab(false);
+            }
+            x.read_keys()?;
+            if grabbed {
+                x.grab(true);
+            }
         }
         let now = Instant::now();
         let (on, snap) = crate::ink::with(|i| (i.on, i.snapshot(now)));
@@ -324,6 +353,7 @@ fn main_loop() -> Res<()> {
                     can = None;
                 }
             }
+            LIVE.store(if can.is_some() { LIVE_YES } else { LIVE_NO }, Ordering::Relaxed);
         }
         // Esc and Ctrl+Z belong to the ink only while drawing over another program.
         let (ours, shown, front) = if on && can.is_some() { x.front() } else { (false, false, None) };
@@ -355,7 +385,7 @@ fn main_loop() -> Res<()> {
         // The monitors, again every few seconds while not drawing (one may have been plugged in).
         if overlays.is_empty() || (!on && listed_at.is_none_or(|t| t.elapsed() > Duration::from_secs(3))) {
             listed_at = Some(now);
-            let rects: Vec<(i32, i32, u32, u32)> = crate::capture::monitors().iter().map(|m| (m.x, m.y, m.width, m.height)).filter(|r| r.2 > 0 && r.3 > 0).collect();
+            let rects: Vec<(i32, i32, u32, u32)> = crate::capture::monitors().iter().map(|m| (m.x, m.y, m.width, m.height)).filter(|&r| super::x11_fits(r)).collect();
             if rects != overlays.iter().map(|o| o.paint.rect).collect::<Vec<_>>() {
                 for o in overlays.drain(..) {
                     x.drop_overlay(o);

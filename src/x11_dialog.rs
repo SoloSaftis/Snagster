@@ -18,6 +18,12 @@ pub(crate) fn set_main(handle: Option<raw_window_handle::RawWindowHandle>) {
     MAIN.store(handle.and_then(x11_id).unwrap_or(0), Ordering::Relaxed);
 }
 
+/// The main window's X11 id (0: not known, or not an X11 window).
+#[cfg(target_os = "linux")]
+pub(crate) fn main_window() -> u32 {
+    MAIN.load(Ordering::Relaxed)
+}
+
 /// The X11 window id in a window handle (Xlib or XCB); None for any other kind of window.
 pub(crate) fn x11_id(handle: raw_window_handle::RawWindowHandle) -> Option<u32> {
     use raw_window_handle::RawWindowHandle;
