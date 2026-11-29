@@ -14,6 +14,8 @@ Pick your computer and click **Download**. Nothing to install.
 | 🐧 **Linux** | **[⬇️ Download for Linux](https://github.com/SoloSaftis/Snagster/releases/download/__TAG__/Snagster-linux-x86_64.AppImage)** | Right-click the file → Properties → allow running as a program, then double-click it |
 | 🐧 **Linux, sandboxed** (Flatpak) | **[⬇️ Download the Flatpak](https://github.com/SoloSaftis/Snagster/releases/download/__TAG__/Snagster-linux-x86_64.flatpak)** | Run `flatpak install --user Snagster-linux-x86_64.flatpak`, then start Snagster from your apps menu |
 
+Snagster is free. If it saves you time, you can **[☕ buy me a coffee](https://buymeacoffee.com/solosaftis)**.
+
 ## The first time you open it
 
 The app is not signed yet, so your computer may warn you once:
