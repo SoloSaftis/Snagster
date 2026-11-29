@@ -70,8 +70,11 @@ jobs:
         run: |
           choco install nasm -y --no-progress
           "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
-      - name: Build
-        run: cargo build --release --locked
+      # The program and its unit-test program in one go: two separate single-unit LTO builds of
+      # our crate, which cargo runs side by side on the runner's cores instead of one after the
+      # other. "Unit tests" below then only runs what was built here (same profile and flags).
+      - name: Build (the program and its unit tests)
+        run: cargo build --release --locked --bins --tests
       - name: Unit tests
         run: cargo test --release --locked
       - uses: actions/setup-node@v4
@@ -314,8 +317,11 @@ jobs:
             libdbus-1-dev libfuse2 \
             libva2 libva-drm2 \
             nasm
-      - name: Build
-        run: cargo build --release --locked
+      # The program and its unit-test program in one go: two separate single-unit LTO builds of
+      # our crate, which cargo runs side by side on the runner's cores instead of one after the
+      # other. "Unit tests" below then only runs what was built here (same profile and flags).
+      - name: Build (the program and its unit tests)
+        run: cargo build --release --locked --bins --tests
       - name: The program runs on glibc 2.39 (Ubuntu 24.04) and newer
         run: |
           need=$(objdump -T target/release/snagster | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
@@ -400,8 +406,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Build
-        run: cargo build --release --locked
+      # The program and its unit-test program in one go: two separate single-unit LTO builds of
+      # our crate, which cargo runs side by side on the runner's cores instead of one after the
+      # other. "Unit tests" below then only runs what was built here (same profile and flags).
+      - name: Build (the program and its unit tests)
+        run: cargo build --release --locked --bins --tests
       - name: Unit tests
         run: cargo test --release --locked
       - uses: actions/setup-node@v4
