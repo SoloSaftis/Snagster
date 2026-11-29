@@ -14,7 +14,7 @@ Windows · Mac · Linux · 86 languages · works offline · written in Rust · f
 
 <a href="https://buymeacoffee.com/solosaftis"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="50"></a>
 
-If Snagster saves you time, you can buy me a coffee. It stays free either way.
+If Snagster saves you time, a small tip is a nice thank-you: buy me a coffee. Snagster stays free either way.
 
 <img src="assets/screenshots/snagster.png" alt="Snagster: the ribbon with tabs and tools at the top, drawing tools on the left, the picture with arrows, steps and a callout in the middle, options on the right" width="900">
 

@@ -16,7 +16,7 @@ Pick your computer and click **Download**. Nothing to install.
 
 <a href="https://buymeacoffee.com/solosaftis"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="50"></a>
 
-Snagster is free. If it saves you time, you can buy me a coffee.
+If Snagster saves you time, a small tip is a nice thank-you: buy me a coffee. Snagster stays free either way.
 
 ## The first time you open it
 
