@@ -4,6 +4,15 @@ What changed for people using Snagster, per version.
 
 ## Not released yet
 
+- **Live ink over the screen on macOS and Linux (X11)**: Studio > Ink > Draw now draws over every
+  screen on a Mac and on an X11 desktop with a compositor (GNOME, Plasma, Xfce with compositing
+  on, picom), not only on the preview. Clicks go through while Draw is off; while it is on,
+  Snagster's window stays usable when it is in front, and Esc stops and Ctrl+Z (⌘Z on a Mac)
+  undoes without reaching the program in front. On a Mac, other keys typed while drawing over
+  another program go nowhere, and the ink stays out of other programs' screen shares, as on
+  Windows. On X11 the screen itself holds the ink, so it is in replays and Record-tab videos
+  too, and the overlay shows no border or hint. Wayland, and X11 without a compositor, still
+  draw on the preview.
 - **Help > Getting started and What's new are in your language**: their paragraphs were English
   in every language; they are now translated into all 85, and the shortcuts in them are written
   the way your system writes them (⌘C on a Mac, also in Chinese and Japanese text). The Picture
