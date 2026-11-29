@@ -32,6 +32,10 @@ mod wl_activate;
 mod kwin;
 #[cfg(any(target_os = "linux", test))]
 mod x11_dialog;
+#[cfg(any(windows, test))]
+mod win_dialog;
+#[cfg(any(target_os = "linux", windows, test))]
+mod dialog_tracker;
 mod panel;
 mod tray;
 #[cfg(any(target_os = "macos", test))]

@@ -44,6 +44,8 @@ pub(crate) fn own_window<R>(ctx: &egui::Context, w: Win, open: &mut bool, add: i
         // (A box dropped without this call is noticed by the frame it was missing from.)
         #[cfg(target_os = "linux")]
         crate::x11_dialog::closed(w.key);
+        #[cfg(windows)]
+        crate::win_dialog::closed(w.key);
         return None;
     }
     if in_window(ctx) {
@@ -94,11 +96,17 @@ pub(crate) fn own_window<R>(ctx: &egui::Context, w: Win, open: &mut bool, add: i
     // X11: the box belongs to Snagster's window (see `x11_dialog`).
     #[cfg(target_os = "linux")]
     crate::x11_dialog::shown(w.key, w.title, ctx.cumulative_pass_nr());
+    // Windows: it belongs to Snagster's window, so it stays above it and has no taskbar
+    // button of its own (see `win_dialog`).
+    #[cfg(windows)]
+    crate::win_dialog::shown(w.key, w.title, ctx.cumulative_pass_nr());
     if close {
         *open = false;
         ctx.data_mut(|d| d.remove::<Pos2>(at_id));
         #[cfg(target_os = "linux")]
         crate::x11_dialog::closed(w.key);
+        #[cfg(windows)]
+        crate::win_dialog::closed(w.key);
     }
     out
 }
