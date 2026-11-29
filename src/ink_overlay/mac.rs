@@ -8,22 +8,23 @@
 //! AppKit wants its windows on the main thread (winit's), so the overlay's thread does the
 //! pixel work and hands the main thread what to show twice a turn: a picture is a grid of image
 //! tiles at the screen's own resolution, and only the tiles a stroke crosses are sent again.
-//! The mouse on a panel comes in through a local event monitor on the main thread. Esc and ⌘Z
-//! pressed in another program are read from the key state (they can't be taken from that
-//! program as on Windows: it sees them too).
+//! The mouse on a panel comes in through a local event monitor on the main thread. While
+//! drawing over another program a panel takes the keyboard without making Snagster the active
+//! app, so Esc and ⌘Z go to the ink and never to that program (as the keyboard hook does on
+//! Windows); other keys typed meanwhile go nowhere.
 
 use super::Paint;
 use crate::ink::{Area, Space};
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
-use objc2::{AnyThread, MainThreadMarker, MainThreadOnly};
+use objc2::{AnyThread, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_app_kit::{
-    NSApplication, NSBackingStoreType, NSBitmapFormat, NSBitmapImageRep, NSColor, NSDeviceRGBColorSpace, NSEvent, NSEventMask, NSEventType, NSImage, NSImageScaling, NSImageView, NSPanel, NSScreen,
-    NSScreenSaverWindowLevel, NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowSharingType, NSWindowStyleMask,
+    NSApplication, NSBackingStoreType, NSBitmapFormat, NSBitmapImageRep, NSColor, NSCursor, NSDeviceRGBColorSpace, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSImage, NSImageScaling, NSImageView,
+    NSPanel, NSResponder, NSScreen, NSScreenSaverWindowLevel, NSWindow, NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowSharingType, NSWindowStyleMask,
 };
-use objc2_foundation::{NSPoint, NSRect, NSSize};
+use objc2_foundation::{NSObject, NSPoint, NSRect, NSSize};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ptr::NonNull;
@@ -69,6 +70,8 @@ struct Seen {
     ours: bool,
     shown: bool,
     front: Option<(i32, i32, u32, u32)>,
+    /// The desktop's accent colour (read here: AppKit colours belong on the main thread).
+    accent: [u8; 4],
 }
 
 /// What a screen's panel should show: whether it is shown, whether it lets the mouse through,
@@ -80,93 +83,50 @@ struct Show {
     tiles: Vec<(Area, Option<Vec<u8>>)>,
 }
 
-/// Esc and ⌘Z, read from the key state while Draw is on.
-#[derive(Default)]
-struct Keys {
-    armed: bool,
-    esc: bool,
-    z: bool,
-}
-
-#[link(name = "CoreGraphics", kind = "framework")]
-unsafe extern "C" {
-    fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
-    fn CGEventSourceFlagsState(state: i32) -> u64;
-}
-
-/// The keyboard as all programs see it (`kCGEventSourceStateCombinedSessionState`).
-const COMBINED: i32 = 0;
-const KEY_ESCAPE: u16 = 0x35;
-const KEY_Z: u16 = 0x06;
-const FLAG_SHIFT: u64 = 0x2_0000;
-const FLAG_OPTION: u64 = 0x8_0000;
-const FLAG_COMMAND: u64 = 0x10_0000;
-
-impl Keys {
-    /// Act on a fresh press of Esc or ⌘Z while Draw is `on` and another program is in front
-    /// (Snagster's own window handles them itself).
-    fn check(&mut self, on: bool, front_is_ours: bool) {
-        if !on {
-            self.armed = false;
-            return;
-        }
-        // SAFETY: plain queries of the keyboard's state.
-        let (esc, z) = unsafe { (CGEventSourceKeyState(COMBINED, KEY_ESCAPE), CGEventSourceKeyState(COMBINED, KEY_Z)) };
-        let (new_esc, new_z) = (esc && !self.esc, z && !self.z);
-        (self.esc, self.z) = (esc, z);
-        // Keys already down when Draw was turned on aren't presses.
-        if !std::mem::replace(&mut self.armed, true) || !(new_esc || new_z) {
-            return;
-        }
-        let flags = unsafe { CGEventSourceFlagsState(COMBINED) };
-        let has = |f: u64| flags & f != 0;
-        if super::hook_takes(front_is_ours, new_esc, new_z, has(FLAG_COMMAND), has(FLAG_SHIFT), has(FLAG_OPTION)) {
-            let now = Instant::now();
-            crate::ink::with(|i| if new_esc { i.set_on(false, now) } else { i.undo(now) });
-        }
-    }
-}
-
 fn main_loop() {
     let mut paints: Vec<(Paint, Vec<u8>)> = Vec::new();
     let mut last_shown = Instant::now();
-    let mut keys = Keys::default();
     loop {
         let (on, fading) = crate::ink::with(|i| (i.on, i.fading(Instant::now())));
         let wait = if on || fading { 16 } else if paints.iter().any(|p| p.0.shown) { 50 } else { 120 };
         std::thread::sleep(Duration::from_millis(wait));
-        let Some(seen) = on_main(|mtm| {
-            watch_mouse(mtm);
-            seen(mtm)
-        }) else {
-            return;
-        };
         let now = Instant::now();
         let (on, snap) = crate::ink::with(|i| (i.on, i.snapshot(now)));
-        keys.check(on, seen.ours && seen.shown);
         let want = on || !snap.is_empty();
         if !want && !paints.iter().any(|p| p.0.shown) {
-            // Nothing shown for a while: give the pictures' memory back.
+            // Nothing to show: the main thread isn't woken. After a while the pictures' memory
+            // is given back.
             if !paints.is_empty() && last_shown.elapsed() > Duration::from_secs(30) {
                 paints.clear();
-                on_main(|mtm| show(mtm, Vec::new(), None));
+                on_main(|mtm| show(mtm, Vec::new(), None, false));
             }
             continue;
         }
         last_shown = now;
+        let Some(seen) = on_main(|mtm| {
+            watch_events(mtm);
+            seen(mtm)
+        }) else {
+            return;
+        };
         if seen.screens != paints.iter().map(|p| (p.0.rect, p.0.scale)).collect::<Vec<_>>() {
-            paints = seen.screens.iter().map(|&(rect, scale)| Paint::new(rect, scale)).map(|p| {
-                let buf = vec![0; p.bytes()];
-                (p, buf)
-            }).collect();
+            paints = seen
+                .screens
+                .iter()
+                .map(|&(rect, scale)| {
+                    let p = Paint::new(rect, scale);
+                    let buf = vec![0; p.bytes()];
+                    (p, buf)
+                })
+                .collect();
         }
-        let accent = crate::theme::system_accent().unwrap_or(crate::theme::BRAND).to_array();
         let text = super::hint_text();
+        let front_is_ours = seen.ours && seen.shown;
         let app = if on { super::cut_out(seen.ours, seen.shown, seen.front) } else { None };
         let over_app = app.is_some_and(|r| super::inside(r, seen.pointer));
         let mut out = Vec::with_capacity(paints.len());
         for (p, buf) in &mut paints {
-            let (dirty, has) = p.step(&snap, on, Some((accent, &text)), (seen.pointer[0], seen.pointer[1]), app, buf);
+            let (dirty, has) = p.step(&snap, on, Some((seen.accent, &text)), (seen.pointer[0], seen.pointer[1]), app, buf);
             let tiles = dirty
                 .map(|a| super::tiles_touching(a, p.size, TILE))
                 .unwrap_or_default()
@@ -180,9 +140,27 @@ fn main_loop() {
             out.push(Show { screen: (p.rect, p.scale), show: has, ignores: !on || over_app, tiles });
             p.shown = has;
         }
-        on_main(|mtm| show(mtm, out, app));
+        // Esc and ⌘Z go to the ink while drawing over another program (Snagster's own window
+        // handles them itself).
+        on_main(|mtm| show(mtm, out, app, on && !front_is_ours));
     }
 }
+
+define_class!(
+    /// A panel that can take the keyboard without making Snagster the active app (only while
+    /// `KEYABLE`: drawing over another program).
+    #[unsafe(super(NSPanel, NSWindow, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "SnagsterInkPanel"]
+    struct InkPanel;
+
+    impl InkPanel {
+        #[unsafe(method(canBecomeKeyWindow))]
+        fn can_become_key_window(&self) -> bool {
+            KEYABLE.get()
+        }
+    }
+);
 
 /// One screen's panel (main thread only).
 struct Win {
@@ -199,9 +177,13 @@ thread_local! {
     static WINS: RefCell<Vec<Win>> = const { RefCell::new(Vec::new()) };
     /// The main screen's height in points: macOS counts y up from its bottom.
     static MAIN_H: Cell<f64> = const { Cell::new(0.0) };
-    static MONITOR: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
+    static MONITORS: RefCell<Vec<Retained<AnyObject>>> = const { RefCell::new(Vec::new()) };
     /// Snagster's window while it is left out of the overlay (desktop points).
     static APP: Cell<Option<(i32, i32, u32, u32)>> = const { Cell::new(None) };
+    /// The panels take the keyboard (drawing over another program).
+    static KEYABLE: Cell<bool> = const { Cell::new(false) };
+    /// The pointer is the pen's crosshair.
+    static CROSS: Cell<bool> = const { Cell::new(false) };
 }
 
 fn frame_of(r: NSRect) -> (f64, f64, f64, f64) {
@@ -212,7 +194,7 @@ fn rect((x, y, w, h): (f64, f64, f64, f64)) -> NSRect {
     NSRect::new(NSPoint::new(x, y), NSSize::new(w, h))
 }
 
-/// The screens, the pointer and Snagster's window, as the main thread sees them.
+/// The screens, the pointer, Snagster's window and the accent, as the main thread sees them.
 fn seen(mtm: MainThreadMarker) -> Seen {
     let all = NSScreen::screens(mtm);
     let main_h = all.firstObject().map(|s| s.frame().size.height).unwrap_or(0.0);
@@ -220,17 +202,21 @@ fn seen(mtm: MainThreadMarker) -> Seen {
     let screens = all.iter().map(|s| (super::desk_from_cocoa(frame_of(s.frame()), main_h), s.backingScaleFactor() as f32)).filter(|(r, _)| r.2 > 0 && r.3 > 0).collect();
     let p = NSEvent::mouseLocation();
     let app = NSApplication::sharedApplication(mtm);
-    let (shown, front) = match app.keyWindow().or_else(|| app.mainWindow()) {
+    // Snagster's own window, never one of the panels (they can be key while drawing).
+    let ink = |w: &NSWindow| WINS.with(|v| v.try_borrow().is_ok_and(|v| v.iter().any(|x| x.panel.windowNumber() == w.windowNumber())));
+    let (shown, front) = match app.keyWindow().filter(|w| !ink(w)).or_else(|| app.mainWindow()) {
         Some(w) => (w.isVisible() && !w.isMiniaturized(), Some(super::desk_from_cocoa(frame_of(w.frame()), main_h))),
         None => (false, None),
     };
-    Seen { screens, pointer: super::desk_point((p.x, p.y), main_h), ours: app.isActive(), shown, front }
+    let accent = crate::theme::system_accent().unwrap_or(crate::theme::BRAND).to_array();
+    Seen { screens, pointer: super::desk_point((p.x, p.y), main_h), ours: app.isActive(), shown, front, accent }
 }
 
 /// Bring the panels up to `list`: new panels when the screens changed, then the mouse, the
-/// tiles and showing or hiding.
-fn show(mtm: MainThreadMarker, list: Vec<Show>, app: Option<(i32, i32, u32, u32)>) {
+/// tiles, showing or hiding, and the keyboard (`keys`: Esc and ⌘Z go to the ink).
+fn show(mtm: MainThreadMarker, list: Vec<Show>, app: Option<(i32, i32, u32, u32)>, keys: bool) {
     APP.set(app);
+    let was_keyable = KEYABLE.replace(keys);
     WINS.with_borrow_mut(|wins| {
         if wins.iter().map(|w| w.screen).ne(list.iter().map(|s| s.screen)) {
             for w in wins.drain(..) {
@@ -240,11 +226,13 @@ fn show(mtm: MainThreadMarker, list: Vec<Show>, app: Option<(i32, i32, u32, u32)
             let main_h = MAIN_H.get();
             wins.extend(list.iter().map(|s| make(mtm, s.screen, main_h)));
         }
+        let mut pen = false;
         for (w, s) in wins.iter_mut().zip(list) {
             if w.ignores != s.ignores {
                 w.panel.setIgnoresMouseEvents(s.ignores);
                 w.ignores = s.ignores;
             }
+            pen |= s.show && !s.ignores;
             for (tile, data) in s.tiles {
                 set_tile(mtm, w, tile, data);
             }
@@ -257,13 +245,37 @@ fn show(mtm: MainThreadMarker, list: Vec<Show>, app: Option<(i32, i32, u32, u32)
                 w.shown = s.show;
             }
         }
+        if keys && !wins.iter().any(|w| w.panel.isKeyWindow()) {
+            // The keyboard to the ink, without making Snagster the active app.
+            if let Some(w) = wins.iter().find(|w| w.shown) {
+                w.panel.makeKeyWindow();
+            }
+        } else if !keys && was_keyable {
+            // Give the keyboard back to the program in front: a panel that stops being key
+            // when it is put away (and can't become key again when shown).
+            for w in wins.iter().filter(|w| w.panel.isKeyWindow()) {
+                w.panel.orderOut(None);
+                if w.shown {
+                    w.panel.orderFrontRegardless();
+                }
+            }
+        }
+        if pen {
+            NSCursor::crosshairCursor().set();
+            CROSS.set(true);
+        } else if CROSS.replace(false) {
+            NSCursor::arrowCursor().set();
+        }
     });
 }
 
 fn make(mtm: MainThreadMarker, screen: Screen, main_h: f64) -> Win {
     let frame = rect(super::cocoa_from_desk(screen.0, main_h));
     let style = NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel;
-    let panel = NSPanel::initWithContentRect_styleMask_backing_defer(NSPanel::alloc(mtm), frame, style, NSBackingStoreType::Buffered, false);
+    let this = InkPanel::alloc(mtm).set_ivars(());
+    // SAFETY: NSPanel's designated initializer, with the arguments it takes.
+    let panel: Retained<InkPanel> = unsafe { msg_send![super(this), initWithContentRect: frame, styleMask: style, backing: NSBackingStoreType::Buffered, defer: false] };
+    let panel = panel.into_super();
     // SAFETY: `Win` holds the panel, so it must not free itself when closed.
     unsafe { panel.setReleasedWhenClosed(false) };
     panel.setOpaque(false);
@@ -275,7 +287,7 @@ fn make(mtm: MainThreadMarker, screen: Screen, main_h: f64) -> Win {
     panel.setSharingType(NSWindowSharingType::None);
     panel.setCollectionBehavior(NSWindowCollectionBehavior::CanJoinAllSpaces | NSWindowCollectionBehavior::Stationary | NSWindowCollectionBehavior::FullScreenAuxiliary | NSWindowCollectionBehavior::IgnoresCycle);
     panel.setHidesOnDeactivate(false);
-    panel.setBecomesKeyOnlyIfNeeded(true);
+    panel.setBecomesKeyOnlyIfNeeded(false);
     panel.setAnimationBehavior(NSWindowAnimationBehavior::None);
     panel.setFrame_display(frame, false);
     let p = Paint::new(screen.0, screen.1);
@@ -332,28 +344,66 @@ fn set_tile(mtm: MainThreadMarker, w: &mut Win, tile: Area, data: Option<Vec<u8>
     view.setImage(Some(&img));
 }
 
-/// Follow the mouse on the panels (once): presses, drags and releases there are strokes.
-fn watch_mouse(_mtm: MainThreadMarker) {
-    MONITOR.with_borrow_mut(|m| {
-        if m.is_some() {
+/// Whether an event is for one of the panels.
+fn on_panel(e: &NSEvent) -> bool {
+    let n = e.windowNumber();
+    WINS.with(|w| w.try_borrow().is_ok_and(|w| w.iter().any(|x| x.panel.windowNumber() == n)))
+}
+
+/// Follow the mouse and the keyboard on the panels (once): presses, drags and releases there
+/// are strokes; Esc and ⌘Z stop and undo.
+fn watch_events(_mtm: MainThreadMarker) {
+    MONITORS.with_borrow_mut(|m| {
+        if !m.is_empty() {
             return;
         }
-        let block = RcBlock::new(|ev: NonNull<NSEvent>| -> *mut NSEvent {
+        let mouse_block = RcBlock::new(|ev: NonNull<NSEvent>| -> *mut NSEvent {
             // SAFETY: AppKit hands the handler a live event.
             mouse(unsafe { ev.as_ref() });
             ev.as_ptr()
         });
-        let mask = NSEventMask::LeftMouseDown | NSEventMask::LeftMouseDragged | NSEventMask::LeftMouseUp;
-        // SAFETY: the handler only reads the event and passes it on unchanged.
-        *m = unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &block) };
+        let keys_block = RcBlock::new(|ev: NonNull<NSEvent>| -> *mut NSEvent {
+            // SAFETY: AppKit hands the handler a live event.
+            let e = unsafe { ev.as_ref() };
+            if !on_panel(e) {
+                return ev.as_ptr();
+            }
+            if e.r#type() == NSEventType::KeyDown {
+                key(e);
+            }
+            // Every key on a panel is the ink's: nothing else would take it (and AppKit would
+            // beep).
+            std::ptr::null_mut()
+        });
+        let mouse_mask = NSEventMask::LeftMouseDown | NSEventMask::LeftMouseDragged | NSEventMask::LeftMouseUp;
+        // SAFETY: the handlers only read the events; the mouse one passes them on unchanged,
+        // the keyboard one keeps only the panels' own.
+        unsafe {
+            m.extend(NSEvent::addLocalMonitorForEventsMatchingMask_handler(mouse_mask, &mouse_block));
+            m.extend(NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown | NSEventMask::KeyUp, &keys_block));
+        }
     });
+}
+
+/// A key pressed while a panel has the keyboard: Esc stops drawing, ⌘Z undoes.
+fn key(e: &NSEvent) {
+    let flags = e.modifierFlags();
+    let has = |f: NSEventModifierFlags| flags.contains(f);
+    let chars = e.charactersIgnoringModifiers().map(|s| s.to_string()).unwrap_or_default();
+    let (esc, z) = super::mac_keys(e.keyCode(), &chars);
+    if super::hook_takes(false, esc, z, has(NSEventModifierFlags::Command), has(NSEventModifierFlags::Shift), has(NSEventModifierFlags::Option)) {
+        let now = Instant::now();
+        crate::ink::with(|i| {
+            if i.on {
+                if esc { i.set_on(false, now) } else { i.undo(now) }
+            }
+        });
+    }
 }
 
 fn mouse(e: &NSEvent) {
     let Some(mtm) = MainThreadMarker::new() else { return };
-    let n = e.windowNumber();
-    let ours = WINS.with(|w| w.try_borrow().is_ok_and(|w| w.iter().any(|x| x.panel.windowNumber() == n)));
-    if !ours {
+    if !on_panel(e) {
         return;
     }
     let Some(win) = e.window(mtm) else { return };
