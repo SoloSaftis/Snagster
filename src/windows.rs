@@ -96,10 +96,10 @@ pub(crate) fn own_window<R>(ctx: &egui::Context, w: Win, open: &mut bool, add: i
     // X11: the box belongs to Snagster's window (see `x11_dialog`).
     #[cfg(target_os = "linux")]
     crate::x11_dialog::shown(w.key, w.title, ctx.cumulative_pass_nr());
-    // Windows: it belongs to Snagster's window, so it stays above it and has no taskbar
-    // button of its own (see `win_dialog`).
+    // Windows: it belongs to Snagster's window, so it stays above it and goes with it (see
+    // `win_dialog`).
     #[cfg(windows)]
-    crate::win_dialog::shown(w.key, w.title, ctx.cumulative_pass_nr());
+    crate::win_dialog::shown(ctx, egui::ViewportId::from_hash_of(("own-window", w.key)), w.key, w.title, w.resizable, ctx.cumulative_pass_nr());
     if close {
         *open = false;
         ctx.data_mut(|d| d.remove::<Pos2>(at_id));
