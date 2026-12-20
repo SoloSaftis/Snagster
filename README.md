@@ -49,7 +49,7 @@ when you start a live stream).
 <img src="assets/screenshots/studio.png" alt="Studio mode: scenes and sources on the left, the live picture in the middle, the selected source and the sound mixer on the right" width="900">
 <br><sub>Studio mode: build scenes from screens, windows, pictures and text, each with its own sound, draw on the screen with live ink, then record or go live.</sub>
 <br><br>
-<img src="assets/screenshots/stream.png" alt="The Stream tab while streaming Studio: Go live, a button for each scene, the scene's sounds, the service, what to stream and the live status" width="900">
+<img src="assets/screenshots/stream.png" alt="The Stream tab while streaming Studio: Go live, a button for each scene, the scene's sounds, the service, what to stream" width="900">
 <br><sub>The Stream tab: switch scenes and mute sounds while you are live.</sub>
 <br><br>
 <img src="assets/screenshots/streaming-settings.png" alt="Streaming settings: Twitch as the main service, YouTube under Also stream to, picture size, frame rate, bitrate, the video encoder, sound and reconnecting" width="620">
