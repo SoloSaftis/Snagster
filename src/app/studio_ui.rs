@@ -439,6 +439,8 @@ pub(crate) fn start(app: &mut SnagApp, ctx: &egui::Context) {
     let mut opts = crate::studio::video_opts(&app.settings);
     let (fps, path) = (opts.fps, opts.path.clone());
     opts.frames = Some(st.engine.feed());
+    #[cfg(target_os = "linux")]
+    { app.stills.studio = opts.still.clone(); }
     if let Ok(mut f) = st.engine.shared.recording_fps.lock() {
         *f = Some(fps);
     }

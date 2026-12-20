@@ -72,6 +72,9 @@ impl VideoFormat {
 /// Fills one frame: top-down BGRA rows of the recording's size. Returns false to stop.
 pub type FrameFeed = Arc<dyn Fn(&mut [u8]) -> bool + Send + Sync>;
 
+#[cfg(target_os = "linux")]
+pub mod still;
+
 /// Everything one video recording needs.
 #[derive(Clone)]
 pub struct VideoOpts {
@@ -101,12 +104,19 @@ pub struct VideoOpts {
     /// Frames made by the caller (Studio mode) instead of the screen; `rect` then gives only
     /// the size.
     pub frames: Option<FrameFeed>,
+    #[cfg(target_os = "linux")]
+    pub still: still::Still,
 }
 
 impl VideoOpts {
     /// Plain options for a screen area: no sound, no custom frames.
     pub fn screen(rect: (i32, i32, u32, u32), fps: u32, format: VideoFormat, path: PathBuf) -> VideoOpts {
-        VideoOpts { rect, fps, format, quality: 2, hardware: true, encoder: String::new(), cursor: true, max_s: 0, path, audio: crate::audio::AudioSource::None, mic: String::new(), sound: None, frames: None }
+        VideoOpts {
+            rect, fps, format, quality: 2, hardware: true, encoder: String::new(), cursor: true, max_s: 0, path,
+            audio: crate::audio::AudioSource::None, mic: String::new(), sound: None, frames: None,
+            #[cfg(target_os = "linux")]
+            still: Default::default(),
+        }
     }
 
     /// The options a screen recording of `rect` gets from the settings (what the window uses):
@@ -128,6 +138,8 @@ impl VideoOpts {
             mic: s.audio_mic.clone(),
             sound: None,
             frames: None,
+            #[cfg(target_os = "linux")]
+            still: Default::default(),
         }
     }
 }
@@ -3200,6 +3212,9 @@ mod soft {
             }
             if !first && clock.hold(pause) {
                 while pause.load(Ordering::Relaxed) && !stop.load(Ordering::Relaxed) {
+                    // Pause means no new captures. A still uses the last encoded picture.
+                    #[cfg(target_os = "linux")]
+                    opts.still.offer(w, h, if opts.frames.is_some() { &rgba } else { &frame.rgba });
                     std::thread::sleep(Duration::from_millis(30));
                 }
                 if let Some((c, _)) = &sound {
@@ -3212,7 +3227,7 @@ mod soft {
             if !first && deadline > now {
                 std::thread::sleep(deadline - now);
             }
-            if let Some(feed) = &opts.frames {
+            let pixels = if let Some(feed) = &opts.frames {
                 // Studio frames come as BGRA.
                 if !feed(&mut rgba) {
                     break;
@@ -3220,14 +3235,19 @@ mod soft {
                 for p in rgba.chunks_exact_mut(4) {
                     p.swap(0, 2);
                 }
+                &rgba
             } else if let Some(g) = grab.as_mut() {
                 g.grab(Instant::now(), true, &mut frame, Some((w, h))).map_err(|e| crate::capture::grab_error_message(&e, crate::capture::screen_access()))?;
-                if frame.rgba.len() == rgba.len() {
-                    rgba.copy_from_slice(&frame.rgba);
-                }
-            }
+                // The grabber retains the last picture when the desktop is unchanged.
+                // Feed it directly to the encoder instead of copying 32 MiB per 4K frame.
+                if frame.rgba.len() == rgba.len() { &frame.rgba } else { &rgba }
+            } else {
+                &rgba
+            };
+            #[cfg(target_os = "linux")]
+            opts.still.offer(w, h, pixels);
             let (t, _) = clock.stamp(fps);
-            for p in enc.encode(&rgba, t / 10, false)? {
+            for p in enc.encode(pixels, t / 10, false)? {
                 if let Some((p, d)) = spacer.push(p) {
                     mux.frame(&p, d)?;
                 }

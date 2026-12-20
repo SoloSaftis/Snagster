@@ -45,6 +45,28 @@ fn once(name: impl Into<String>, f: impl Fn(&mut SnagApp, &egui::Context) + 'sta
     }))
 }
 
+#[cfg(target_os = "linux")]
+fn still_during_video(name: &str, size: Option<(u32, u32)>) -> Step {
+    let before = std::cell::Cell::new(None);
+    (name.to_owned(), Box::new(move |a, c| {
+        let Some((count, current, tab)) = before.get() else {
+            before.set(Some((a.entries.len(), a.current, a.x.tab)));
+            a.do_action(c, Action::AllInOne);
+            return false;
+        };
+        if a.entries.len() == count {
+            return false;
+        }
+        assert!(a.x.stream.snap.on_air() || a.is_recording() || super::studio_ui::recording(a));
+        assert!(a.current == current && a.x.tab == tab && a.overlay.is_none());
+        assert_eq!(a.entries.len(), count + 1);
+        let still = a.entries.pop().unwrap();
+        let expected = size.unwrap_or((a.settings.studio.width & !1, a.settings.studio.height & !1));
+        assert_eq!(still.doc.image.dimensions(), expected);
+        true
+    }))
+}
+
 fn cur(a: &SnagApp) -> usize {
     a.current.unwrap_or(0)
 }
@@ -282,6 +304,8 @@ impl UiTest {
                 crate::video::recording_frames() >= 2
             }),
         ));
+        #[cfg(target_os = "linux")]
+        s.push(still_during_video("Record: take a still during MP4", Some((320, 240))));
         let r = rec.clone();
         s.push(once("Record: pause", move |a, _| {
             a.toggle_pause();
@@ -605,6 +629,8 @@ impl UiTest {
             super::studio_ui::start(a, c);
             assert!(a.x.studio.as_ref().is_some_and(|s| s.recording()));
         }));
+        #[cfg(target_os = "linux")]
+        s.push(still_during_video("Studio: take a still during recording", None));
         s.push((
             "Studio: record for a second".to_string(),
             Box::new(|a: &mut SnagApp, _: &egui::Context| {
@@ -846,6 +872,8 @@ impl UiTest {
                 true
             }),
         ));
+        #[cfg(target_os = "linux")]
+        s.push(still_during_video("Stream: take a still while publishing to two servers", Some((320, 240))));
         s.push(once("Stream: Stop is instant", |a, c| {
             let t = std::time::Instant::now();
             a.toggle_stream(c);
@@ -897,6 +925,8 @@ impl UiTest {
                 true
             }),
         ));
+        #[cfg(target_os = "linux")]
+        s.push(still_during_video("Stream: take a still of the live scene", Some((320, 180))));
         s.push(once("Stream: stop the Studio stream", |a, _| {
             a.stop_stream();
             assert!(!crate::stream::live::snapshot().on_air());

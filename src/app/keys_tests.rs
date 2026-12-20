@@ -682,3 +682,26 @@ fn tray_click_opens_all_in_one_and_close_returns_to_tray() {
     k.app.poll_tray(&k.ctx);
     assert!(k.app.quitting);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn print_takes_a_video_still_without_disturbing_the_editor_or_recorder() {
+    let mut k = Keys::new();
+    let a = &mut k.app;
+    a.settings.after_library = false;
+    a.settings.after_copy = false;
+    a.settings.after_save = false;
+    a.mini = Some(Mini::Video);
+    a.x.tab = ribbon::RibbonTab::Record;
+    let current = a.current;
+    let count = a.entries.len();
+    a.do_action(&k.ctx, Action::AllInOne);
+    a.stills.video.offer(2, 2, &[55; 16]);
+    assert!(a.jobs.wait_idle(Duration::from_secs(3)));
+    a.poll_jobs(&k.ctx);
+    assert_eq!(a.entries.len(), count + 1);
+    assert_eq!(a.entries.last().unwrap().doc.image.as_raw(), &[55; 16]);
+    assert_eq!(a.current, current);
+    assert!(a.mini == Some(Mini::Video) && a.x.tab == ribbon::RibbonTab::Record);
+    assert!(a.overlay.is_none() && a.capturing.is_none());
+}

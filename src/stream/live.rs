@@ -439,6 +439,14 @@ impl Snapshot {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub fn request_still() -> Option<std::sync::mpsc::Receiver<image::RgbaImage>> {
+    match &global().slot {
+        Slot::Running(l) => Some(l.streamer.still()),
+        _ => None,
+    }
+}
+
 pub fn snapshot() -> Snapshot {
     let g = global();
     let (phase, stats, info) = match &g.slot {
@@ -758,6 +766,12 @@ mod tests {
         let s = snapshot();
         assert!(s.live(), "{s:?}");
         assert!(s.on_air());
+        #[cfg(target_os = "linux")]
+        {
+            let image = request_still().unwrap().recv_timeout(Duration::from_secs(3)).unwrap();
+            assert_eq!(image.get_pixel(0, 0).0, [0, 200, 0, 255]);
+            assert!(snapshot().on_air());
+        }
         assert_eq!(srv.publish_name(), "my_secret_key_1");
         let info = s.info.unwrap();
         assert_eq!((info.width, info.height, info.service), (64, 64, "Custom server"));

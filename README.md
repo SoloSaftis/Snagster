@@ -56,6 +56,12 @@ Left-click the tray icon to open **All-in-One**. Close the panel with **×** or 
 
 For Print Screen to work even after Quit, open **System Settings → Keyboard → Shortcuts** and add a command. Use `/usr/bin/snagster --action AllInOne` for native packages or `flatpak run io.github.SoloSaftis.Snagster --action AllInOne` for Flatpak. Assign **Print Screen** to that command and remove any conflicting Print Screen assignments. This launches Snagster on demand or sends the capture request to the running app.
 
+### Take a screenshot while recording or streaming on Linux
+
+Press **Print Screen** to grab a still of the outgoing video without opening a selection overlay. A live stream takes priority over a simultaneous recording. When a video is paused you get its last frame. **Ctrl+Print Screen** requests a separate desktop capture, which may prompt for permission. During GIF recording, Print Screen also requests the desktop.
+
+Look in Recent or your enabled screenshot destinations (Library, clipboard or save folder). The editor stays out of the way. Hardware H.264 encoding on AMD Linux uses Mesa VA-API when available. Check the encoder in Live statistics to confirm which device is active.
+
 ## Find your tools
 
 Choose **Screenshot**, **Record** or **Live** from **Home**. Snagster remembers your last section when you quit. Reopening a section does not start a recording or broadcast.

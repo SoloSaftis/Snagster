@@ -594,6 +594,8 @@ impl Output {
 
 #[derive(Default)]
 struct Shared {
+    #[cfg(target_os = "linux")]
+    still: crate::video::still::Still,
     stop: AtomicBool,
     /// Stopping or stopped by `Streamer::stop` (0: not yet).
     ending: AtomicU8,
@@ -708,6 +710,11 @@ pub fn video_config(cfg: &StreamConfig) -> Result<VideoConfig, String> {
 }
 
 impl Streamer {
+    #[cfg(target_os = "linux")]
+    pub(super) fn still(&self) -> std::sync::mpsc::Receiver<image::RgbaImage> {
+        self.shared.still.request()
+    }
+
     /// Check the address, open the encoders and start streaming in the background. Errors (bad
     /// address, no video encoder) come back at once; connection problems show in `stats`.
     pub fn start(cfg: StreamConfig, frames: FrameSource, sound: SoundSource, encoders: Encoders) -> Result<Streamer, String> {
@@ -973,6 +980,11 @@ fn video_thread(sh: Arc<Shared>, frames: FrameSource, mut enc: Box<dyn VideoEnco
         if !frames.take(&mut pic) {
             sh.stop.store(true, Ordering::Relaxed);
             break;
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let Picture::Memory(data) = &pic;
+            sh.still.offer(w, h, data);
         }
         add_us(&sh.timing.fill_us, t);
         // The newest picture for every slot that is due (a slot missed is filled with a repeat,

@@ -4,6 +4,7 @@ What changed for people using Snagster, per version.
 
 ## 0.10.13 – 2026-12-21
 
+- Linux Print Screen can grab a frame while recording or streaming. Screenshot work runs separately from video encoding. Screen recordings avoid a full-frame copy on Linux and macOS.
 - Left-click the tray icon on Linux or Windows to open the capture panel on All-in-One. Quit still exits the app.
 - On KDE Wayland, closing to the tray clears the taskbar and window switcher entries. New KDE profiles keep Snagster running on close. Existing preferences are preserved.
 - The compact panel on scaled Linux desktops uses smaller controls. On KDE Wayland it opens above other windows in the lower-right corner.

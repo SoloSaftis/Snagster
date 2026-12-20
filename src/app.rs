@@ -45,6 +45,8 @@ mod tool_tests;
 pub(crate) mod access_ui;
 pub(crate) mod earlier;
 pub(crate) mod work;
+#[cfg(target_os = "linux")]
+mod stills;
 pub(crate) mod ribbon;
 pub(crate) mod studio_ui;
 pub(crate) mod stream_ui;
@@ -511,6 +513,8 @@ pub struct SnagApp {
     gif_tx: Sender<GifDone>,
     gif_rx: Receiver<GifDone>,
     pub(crate) recordings: Vec<Recording>,
+    #[cfg(target_os = "linux")]
+    stills: stills::Stills,
     video_tx: Sender<crate::video::VideoDone>,
     video_rx: Receiver<crate::video::VideoDone>,
     pub(crate) job_pause: Option<Arc<AtomicBool>>,
@@ -754,6 +758,8 @@ impl SnagApp {
             gif_tx,
             gif_rx,
             recordings: Vec::new(),
+            #[cfg(target_os = "linux")]
+            stills: Default::default(),
             video_tx,
             video_rx,
             job_pause: None,
@@ -905,6 +911,10 @@ impl SnagApp {
     }
 
     pub(crate) fn do_action(&mut self, ctx: &egui::Context, a: Action) {
+        #[cfg(target_os = "linux")]
+        if self.capture_during_video(a) {
+            return;
+        }
         let pick = |s, p| CaptureKind::Pick(s, p);
         match a {
             Action::AllInOne => self.start_capture(ctx, pick(CutShape::Rect, PickPurpose::AllInOne)),
@@ -1461,6 +1471,8 @@ impl SnagApp {
         if let Some(p) = path {
             opts.path = p;
         }
+        #[cfg(target_os = "linux")]
+        { self.stills.video = opts.still.clone(); }
         self.enter_mini(ctx, Mini::Video);
         crate::video::spawn(opts, stop, pause, Some(ctx.clone()), self.video_tx.clone());
         self.status = crate::i18n::tf("Recording video at {fps} frames per second…", &[("fps", &self.settings.video_fps.to_string())]);
@@ -1893,6 +1905,10 @@ impl SnagApp {
         self.commit_text();
         let Some(e) = self.entry() else { return };
         let doc = e.doc.clone();
+        self.copy_doc(doc, quiet);
+    }
+
+    fn copy_doc(&mut self, doc: Doc, quiet: bool) {
         self.jobs.queue(move || {
             let out = render::compose(&doc);
             let (w, h) = out.dimensions();
