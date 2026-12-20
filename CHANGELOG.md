@@ -4,7 +4,7 @@ What changed for people using Snagster, per version.
 
 ## 0.10.12 – 2026-12-20
 
-- Live moves preview resizing and conversion off the window thread and skips outdated frames when busy. Monitor discovery and sound meter startup no longer hold up opening Live.
+- Live moves preview resizing and conversion off the window thread and skips outdated frames when busy. Monitor discovery and sound meter startup no longer hold up opening Live. Wayland sessions without X11 skip repeated connection timeouts.
 - Install native packages on Debian, Ubuntu, Fedora and Arch Linux, with dependencies handled by the package manager.
 
 ## 0.10.11 – 2026-12-20

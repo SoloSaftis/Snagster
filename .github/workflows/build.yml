@@ -354,6 +354,12 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends sway xdg-desktop-portal xdg-desktop-portal-wlr pipewire wireplumber dbus dbus-user-session
           dbus-run-session -- sh tests/portal-test.sh target/release/snagster
+      - name: Monitor and window discovery without an X11 display
+        run: |
+          unset DISPLAY
+          export XDG_SESSION_TYPE=wayland
+          timeout 2s target/release/snagster monitors
+          timeout 2s target/release/snagster windows
       - name: Build and verify Debian, Fedora and Arch packages
         run: |
           set -euo pipefail

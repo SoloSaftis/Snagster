@@ -223,7 +223,19 @@ fn monitors_raw() -> Vec<MonitorInfo> {
     stand_in_screens(listed, desktop_screenshots_only(), *WINDOW_SCREEN.lock().unwrap_or_else(|p| p.into_inner()))
 }
 
+// On Linux xcap enumerates monitors and windows over XCB. Without DISPLAY it
+// tries the host "DISPLAY:1", which can block for seconds on every refresh.
+// The Wayland portal and the window-screen fallback work without X11.
+#[cfg(target_os = "linux")]
+fn has_x_display() -> bool {
+    std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty())
+}
+
 fn monitors_listed() -> Vec<MonitorInfo> {
+    #[cfg(target_os = "linux")]
+    if !has_x_display() {
+        return Vec::new();
+    }
     let Ok(all) = guarded(xcap::Monitor::all) else { return Vec::new() };
     all.iter()
         .filter_map(|m| {
@@ -281,6 +293,10 @@ fn windows_and_programs() -> Vec<(WindowInfo, u32, bool)> {
 }
 
 fn windows_and_programs_raw() -> Vec<(WindowInfo, u32, bool)> {
+    #[cfg(target_os = "linux")]
+    if !has_x_display() {
+        return Vec::new();
+    }
     let me = std::process::id();
     let Ok(all) = guarded(xcap::Window::all) else { return Vec::new() };
     let mut apps = AppNames::default();
@@ -692,7 +708,7 @@ fn portal_covers(kind: &CaptureKind) -> bool {
 /// Wayland desktop xcap can't read). When they can't, pictures come from the Screenshot portal.
 #[cfg(target_os = "linux")]
 fn screens_listable() -> bool {
-    guarded(xcap::Monitor::all).is_ok_and(|all| !all.is_empty())
+    has_x_display() && guarded(xcap::Monitor::all).is_ok_and(|all| !all.is_empty())
 }
 
 /// The screen through the desktop's portals (Linux, see `crate::portal`). On Wayland: one
