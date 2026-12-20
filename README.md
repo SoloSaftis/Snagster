@@ -47,12 +47,12 @@ when you start a live stream).
 
 <div align="center">
 <img src="assets/screenshots/studio.png" alt="Studio mode: scenes and sources on the left, the live picture in the middle, the selected source and the sound mixer on the right" width="900">
-<br><sub>Studio mode: build scenes from screens, windows, pictures and text, each with its own sound, then record or go live.</sub>
+<br><sub>Studio mode: build scenes from screens, windows, pictures and text, each with its own sound, draw on the screen with live ink, then record or go live.</sub>
 <br><br>
 <img src="assets/screenshots/stream.png" alt="The Stream tab while streaming Studio: Go live, a button for each scene, the scene's sounds, the service, what to stream and the live status" width="900">
 <br><sub>The Stream tab: switch scenes and mute sounds while you are live.</sub>
 <br><br>
-<img src="assets/screenshots/streaming-settings.png" alt="Streaming settings: Twitch as the main service, YouTube under Also stream to, picture size, frame rate, bitrate, the video encoder choice, sound and reconnecting" width="900">
+<img src="assets/screenshots/streaming-settings.png" alt="Streaming settings: Twitch as the main service, YouTube under Also stream to, picture size, frame rate, bitrate, the video encoder, sound and reconnecting" width="620">
 <br><sub>Multistreaming: Twitch and YouTube at once, from one encode.</sub>
 <br><br>
 <img src="assets/screenshots/capture-panel.png" alt="The small capture panel on its Stream tab: selection, service, status and a big Go live button" width="680">
@@ -91,7 +91,7 @@ Snagster speaks MCP, the standard way for AI apps to use tools. **Settings → A
 every line below ready to copy, with the right path filled in.
 
 <div align="center">
-<img src="assets/screenshots/ai-apps.png" alt="Settings, AI apps: the lines to copy for each kind of AI app, the HTTP server switch, and the list of tools" width="760">
+<img src="assets/screenshots/ai-apps.png" alt="Settings, AI apps: the lines to copy for Claude Code, Claude Desktop, Cursor, VS Code and other AI apps" width="620">
 </div>
 
 **Apps that start Snagster themselves** (Claude Desktop, Claude Code, Cursor, VS Code, Windsurf, Zed,
