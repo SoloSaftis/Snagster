@@ -678,6 +678,10 @@ impl SnagApp {
             }
             app.status = "Sample picture loaded. Pick a tool on the left and draw on it.".into();
         } else {
+            let tab = ribbon::RibbonTab::restore(&app.settings.last_tab);
+            if open.is_none() {
+                app.switch_tab(&cc.egui_ctx, tab);
+            }
             app.apply_hotkeys(&cc.egui_ctx);
             // The tray's menu and the Mac menu bar send their items here, tray icon or not.
             let ctx2 = cc.egui_ctx.clone();
@@ -844,6 +848,12 @@ impl SnagApp {
     }
 
     pub(crate) fn add_entry(&mut self, name: String, d: Doc) {
+        // A newly opened picture needs its editor. Switching tabs alone
+        // leaves the canvas, selection and undo history untouched.
+        if !self.x.tab.picture() && self.x.tab != ribbon::RibbonTab::Studio {
+            self.x.tab = ribbon::RibbonTab::Tools;
+            self.settings.last_tab = self.x.tab.saved().into();
+        }
         self.entries.push(Entry::new(name, d));
         self.current = Some(self.entries.len() - 1);
         self.zoom = None;
@@ -2556,6 +2566,24 @@ impl SnagApp {
                 crate::ink::with(|i| i.set_on(false, Instant::now()));
             }
         }
+        // No edits to an invisible picture while browsing recordings.
+        if !self.x.tab.picture() && self.x.tab != ribbon::RibbonTab::Studio {
+            if consume(Modifiers::COMMAND, Key::Comma) {
+                self.settings_open = true;
+                self.settings_tab = SettingsTab::Recording;
+            }
+            if consume(Modifiers::COMMAND, Key::O) {
+                self.open_dialog();
+            }
+            if consume(Modifiers::NONE, Key::F1) {
+                self.shortcuts_open = true;
+            }
+            if crate::platform::system() != crate::platform::System::Windows && consume(Modifiers::COMMAND, Key::Q) {
+                self.quitting = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            return;
+        }
         if consume(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z) || consume(Modifiers::COMMAND, Key::Y) {
             self.redo();
         }
@@ -2924,6 +2952,14 @@ impl SnagApp {
         });
         ui.checkbox(&mut self.settings.include_cursor, crate::i18n::t("Include the mouse pointer (movable)"));
         ui.checkbox(&mut self.settings.hide_window, crate::i18n::t("Hide Snagster while capturing"));
+        ui.separator();
+        let step_label = if self.mini == Some(Mini::Steps) { "Stop step recording" } else { "Record steps (a picture per click)" };
+        if item(ui, step_label, &hk(&self.settings, Action::RecordSteps)) {
+            self.do_action(ctx, Action::RecordSteps);
+        }
+        if item_on(ui, self.entries.len() >= 2, "Make a GIF slideshow from Recent", "") {
+            self.slideshow(ctx);
+        }
         if let Some(a) = act {
             ui.close();
             self.do_action(ctx, a);
@@ -2990,17 +3026,10 @@ impl SnagApp {
             self.settings_tab = SettingsTab::Recording;
         }
         ui.separator();
-        let step_label = if self.mini == Some(Mini::Steps) { "Stop step recording" } else { "Record steps (a picture per click)" };
-        if item(ui, step_label, &hk(&self.settings, Action::RecordSteps)) {
-            self.do_action(ctx, Action::RecordSteps);
-        }
-        ui.separator();
         if item(ui, "GIF recordings: trim, frames, combine…", "") {
             self.gif_open = true;
         }
-        if item_on(ui, self.entries.len() >= 2, "Make a GIF slideshow from Recent", "") {
-            self.slideshow(ctx);
-        }
+
     }
 
     /// A GIF of the pictures in Recent, made on the job queue (it opens when it's written).
@@ -3670,6 +3699,51 @@ impl SnagApp {
         id
     }
 
+    fn picture_workspace(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        if self.settings.show_tray {
+            egui::Panel::bottom("tray")
+                .exact_size(grown(112.0, 36.0))
+                .frame(egui::Frame::new().fill(pal().panel).inner_margin(egui::Margin::symmetric(4, 6)))
+                .show(ui, |ui| {
+                    self.pane_here(ui, keys_ui::Pane::Recent, ui.max_rect());
+                    self.tray(ui)
+                });
+        }
+        // A narrow window (Snap's half or third of the screen) keeps the picture in view: the
+        // options panel folds away behind a button above the tools.
+        let narrow = is_narrow(ctx.content_rect().width());
+        egui::Panel::left("tools")
+            .exact_size(grown(118.0, 108.0))
+            .resizable(false)
+            .frame(egui::Frame::new().fill(pal().panel).inner_margin(egui::Margin::symmetric(4, 0)))
+            .show(ui, |ui| {
+                self.pane_here(ui, keys_ui::Pane::Tools, ui.max_rect());
+                self.tool_bar(ui, narrow && self.settings.show_side_panel)
+            });
+        if self.settings.show_side_panel && (!narrow || self.x.narrow_options) {
+            egui::Panel::right("props")
+                .exact_size(grown(230.0, 180.0))
+                .resizable(false)
+                .frame(egui::Frame::new().fill(pal().panel).inner_margin(egui::Margin::symmetric(14, 6)))
+                .show(ui, |ui| {
+                    self.pane_here(ui, keys_ui::Pane::Options, ui.max_rect());
+                    self.side_panel(ui)
+                });
+        }
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(pal().bg)).show(ui, |ui| {
+            self.pane_here(ui, keys_ui::Pane::Canvas, ui.max_rect());
+            self.canvas(ui)
+        });
+    }
+
+    fn poll_earlier(&mut self, ctx: &egui::Context) {
+        let s = &self.settings;
+        let mut folders = vec![PathBuf::from(&s.library_folder), PathBuf::from(&s.save_folder), PathBuf::from(&s.video_folder)];
+        folders.dedup();
+        self.earlier.poll(ctx, folders);
+    }
+
     fn tray(&mut self, ui: &mut egui::Ui) {
         // Top-aligned: the status text beside the pictures never pushes them down.
         ui.horizontal_top(|ui| {
@@ -3715,10 +3789,7 @@ impl SnagApp {
             let ctx = ui.ctx().clone();
             // Earlier pictures and videos on this computer (read on a worker, every minute).
             if self.persist {
-                let s = &self.settings;
-                let mut folders = vec![PathBuf::from(&s.library_folder), PathBuf::from(&s.save_folder), PathBuf::from(&s.video_folder)];
-                folders.dedup();
-                self.earlier.poll(&ctx, folders);
+                self.poll_earlier(&ctx);
             }
             keys_ui::set_scope(ui, Some(keys_ui::Scope::Recent));
             egui::ScrollArea::horizontal().show(ui, |ui| {
@@ -4942,40 +5013,12 @@ impl SnagApp {
             self.keys_end(&ctx);
             return;
         }
-        if self.settings.show_tray {
-            egui::Panel::bottom("tray")
-                .exact_size(grown(112.0, 36.0))
-                .frame(egui::Frame::new().fill(pal().panel).inner_margin(egui::Margin::symmetric(4, 6)))
-                .show(ui, |ui| {
-                    self.pane_here(ui, keys_ui::Pane::Recent, ui.max_rect());
-                    self.tray(ui)
-                });
+        match self.x.tab {
+            ribbon::RibbonTab::Home | ribbon::RibbonTab::Help => self.home_view(ui, &ctx),
+            ribbon::RibbonTab::Record => self.record_view(ui, &ctx),
+            ribbon::RibbonTab::Stream => self.stream_view(ui, &ctx),
+            _ => self.picture_workspace(ui),
         }
-        // A narrow window (Snap's half or third of the screen) keeps the picture in view: the
-        // options panel folds away behind a button above the tools.
-        let narrow = is_narrow(ctx.content_rect().width());
-        egui::Panel::left("tools")
-            .exact_size(grown(118.0, 108.0))
-            .resizable(false)
-            .frame(egui::Frame::new().fill(pal().panel).inner_margin(egui::Margin::symmetric(4, 0)))
-            .show(ui, |ui| {
-                self.pane_here(ui, keys_ui::Pane::Tools, ui.max_rect());
-                self.tool_bar(ui, narrow && self.settings.show_side_panel)
-            });
-        if self.settings.show_side_panel && (!narrow || self.x.narrow_options) {
-            egui::Panel::right("props")
-                .exact_size(grown(230.0, 180.0))
-                .resizable(false)
-                .frame(egui::Frame::new().fill(pal().panel).inner_margin(egui::Margin::symmetric(14, 6)))
-                .show(ui, |ui| {
-                    self.pane_here(ui, keys_ui::Pane::Options, ui.max_rect());
-                    self.side_panel(ui)
-                });
-        }
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(pal().bg)).show(ui, |ui| {
-            self.pane_here(ui, keys_ui::Pane::Canvas, ui.max_rect());
-            self.canvas(ui)
-        });
 
         self.dialog_window(&ctx);
         self.settings_window(&ctx);
@@ -6488,6 +6531,7 @@ impl SnagApp {
                     s.select(1);
                 }
             }
+            "home" => self.x.tab = ribbon::RibbonTab::Home,
             "record" => self.x.tab = ribbon::RibbonTab::Record,
             "welcome" => {
                 // The first screen, with no picture open.
@@ -7221,6 +7265,21 @@ mod tests {
         a.library_added(&ctx, &folder, Ok(item("lib/2.png")), None, Some(second));
         assert_eq!(a.entries[0].kept, Some(PathBuf::from("lib/2.png")));
         assert_eq!(a.entries[1].kept, None);
+    }
+
+    #[test]
+    fn record_switch_preserves_the_picture_and_opening_one_brings_back_tools() {
+        let mut a = app();
+        let ctx = egui::Context::default();
+        let current = a.current;
+        a.zoom = Some(2.0);
+        a.switch_tab(&ctx, ribbon::RibbonTab::Record);
+        assert_eq!(a.x.tab, ribbon::RibbonTab::Record);
+        a.switch_tab(&ctx, ribbon::RibbonTab::Home);
+        assert_eq!((a.current, a.zoom), (current, Some(2.0)));
+        a.switch_tab(&ctx, ribbon::RibbonTab::Record);
+        a.add_entry("Screenshot".into(), Doc::new(RgbaImage::new(3, 2)));
+        assert_eq!(a.x.tab, ribbon::RibbonTab::Tools);
     }
 
     #[test]

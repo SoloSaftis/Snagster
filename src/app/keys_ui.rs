@@ -664,7 +664,7 @@ impl SnagApp {
         let Some(f) = focused else { return };
         let dir = ctx.input(|i| i.events.iter().filter_map(pressed).find_map(|(key, m)| if m.any() && !m.shift_only() { None } else { arrow(key).map(|d| (key, m, d)) }));
         let Some((key, m, d)) = dir else { return };
-        if k.is_canvas(Some(f)) {
+        if k.is_canvas(Some(f)) && self.x.tab.picture() {
             // On the picture the arrows move the picked mark (Shift: ten at a time).
             ctx.memory_mut(|mem| mem.move_focus(FocusDirection::None));
             ctx.input_mut(|i| i.consume_key(m, key));
@@ -710,7 +710,7 @@ impl SnagApp {
         let k = &mut self.x.keys;
         let pick = |scope: Scope| {
             let mut of = k.last.iter().filter(|i| i.scope == scope);
-            of.clone().find(|i| i.on).or_else(|| of.next()).map(|i| i.id)
+            of.clone().filter(|i| i.on).last().or_else(|| of.next()).map(|i| i.id)
         };
         let id = match p {
             Pane::Ribbon => pick(Scope::TabRow),

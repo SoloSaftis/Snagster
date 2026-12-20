@@ -10,6 +10,7 @@ use crate::look::{self, ph};
 pub(crate) enum RibbonTab {
     #[default]
     Home,
+    Tools,
     Capture,
     Record,
     Studio,
@@ -22,12 +23,56 @@ pub(crate) enum RibbonTab {
 }
 
 impl RibbonTab {
-    pub const ALL: [RibbonTab; 10] =
-        [RibbonTab::Home, RibbonTab::Capture, RibbonTab::Record, RibbonTab::Studio, RibbonTab::Stream, RibbonTab::Edit, RibbonTab::Image, RibbonTab::Share, RibbonTab::View, RibbonTab::Help];
+    pub const ALL: [RibbonTab; 11] =
+        [RibbonTab::Home, RibbonTab::Capture, RibbonTab::Record, RibbonTab::Studio, RibbonTab::Stream, RibbonTab::Edit, RibbonTab::Image, RibbonTab::Share, RibbonTab::View, RibbonTab::Help, RibbonTab::Tools];
+
+    const MAIN: [Self; 4] = [Self::Home, Self::Tools, Self::Record, Self::Studio];
+    const PICTURE: [Self; 6] = [Self::Tools, Self::Capture, Self::Edit, Self::Image, Self::View, Self::Share];
+
+    pub(super) fn picture(self) -> bool {
+        Self::PICTURE.contains(&self)
+    }
+
+    fn parent(self) -> Self {
+        match self {
+            Self::Stream => Self::Studio,
+            tab if tab.picture() => Self::Tools,
+            _ => self,
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::Tools => t("Screenshot"),
+            Self::Studio => t("Live"),
+            _ => self.name(),
+        }
+    }
+
+    pub(super) fn saved(self) -> &'static str {
+        match self {
+            Self::Home => "home",
+            Self::Tools => "screenshot",
+            Self::Capture => "capture",
+            Self::Edit => "edit",
+            Self::Image => "image",
+            Self::View => "view",
+            Self::Share => "share",
+            Self::Record => "record",
+            Self::Studio => "studio",
+            Self::Stream => "stream",
+            Self::Help => "help",
+        }
+    }
+
+    pub(super) fn restore(key: &str) -> Self {
+        Self::ALL.into_iter().find(|tab| tab.saved() == key).unwrap_or_default()
+    }
 
     pub fn name(self) -> &'static str {
         match self {
             RibbonTab::Home => t("Home"),
+            RibbonTab::Tools => t("Tools"),
             RibbonTab::Capture => t("Capture"),
             RibbonTab::Record => t("Record"),
             RibbonTab::Studio => t("Studio"),
@@ -43,6 +88,7 @@ impl RibbonTab {
     pub fn tip(self) -> &'static str {
         match self {
             RibbonTab::Home => t("The things you use most: capture, record, copy, save"),
+            RibbonTab::Tools => t("The things you use most: capture, record, copy, save"),
             RibbonTab::Capture => t("Every way to capture the screen"),
             RibbonTab::Record => t("Record videos and GIFs, with sound"),
             RibbonTab::Studio => t("Studio mode: scenes made of screens, windows, pictures and text, recorded live"),
@@ -238,20 +284,20 @@ impl SnagApp {
                 });
             // Tabs that don't fit the window's width go into a menu at the end of the row.
             let gap = ui.spacing().item_spacing.x;
-            let widths: Vec<f32> = RibbonTab::ALL.iter().map(|tab| look::tab_width(ui, tab.name()) + gap).collect();
+            let widths: Vec<f32> = RibbonTab::MAIN.iter().map(|tab| look::tab_width(ui, tab.title()) + gap).collect();
             let room = ui.available_width() - right_w - gap;
-            let current = RibbonTab::ALL.iter().position(|t| *t == self.x.tab).unwrap_or(0);
-            let named = format!("{} {}", self.x.tab.name(), ph::CARET_DOWN);
+            let current = RibbonTab::MAIN.iter().position(|t| *t == self.x.tab.parent()).unwrap_or(0);
+            let named = format!("{} {}", self.x.tab.parent().title(), ph::CARET_DOWN);
             // Just a caret, as browsers and Windows 11's tab views show it: "More" is the band's
             // overflow, and a word here would take room the tabs need.
             let more_tabs = ph::CARET_DOWN.to_string();
             let shown = fit::tabs_shown(&widths, current, room, look::tab_width(ui, &more_tabs) + gap, look::tab_width(ui, &named) + gap);
-            for tab in RibbonTab::ALL.into_iter().take(shown) {
-                let on = self.x.tab == tab && !self.settings.ribbon_folded;
-                let resp = look::tab(ui, tab.name(), tab.tip(), on || (tab == RibbonTab::Studio && self.x.tab == RibbonTab::Studio));
+            for tab in RibbonTab::MAIN.into_iter().take(shown) {
+                let on = self.x.tab.parent() == tab;
+                let resp = look::tab(ui, tab.title(), tab.tip(), on);
                 crate::app::keys_ui::note_tab(&resp, tab);
                 if resp.clicked() {
-                    if self.x.tab == tab {
+                    if self.x.tab.parent() == tab && tab != RibbonTab::Home {
                         self.settings.ribbon_folded = !self.settings.ribbon_folded;
                     } else {
                         self.settings.ribbon_folded = false;
@@ -259,16 +305,16 @@ impl SnagApp {
                     }
                 }
             }
-            if shown < RibbonTab::ALL.len() {
+            if shown < RibbonTab::MAIN.len() {
                 // The current tab, when it is one of those in the menu, names the menu.
                 let hidden_current = current >= shown;
-                let (label, name) = if hidden_current { (named, self.x.tab.name()) } else { (more_tabs.clone(), t("More tabs")) };
+                let (label, name) = if hidden_current { (named, self.x.tab.parent().title()) } else { (more_tabs.clone(), t("More tabs")) };
                 let more = look::named_tab(ui, &label, name, t("More tabs"), hidden_current && !self.settings.ribbon_folded);
                 let mut pick = None;
                 egui::Popup::menu(&more).show(|ui| {
                     ui.set_min_width(180.0);
-                    for tab in RibbonTab::ALL.into_iter().skip(shown) {
-                        if ui.selectable_label(self.x.tab == tab, tab.name()).on_hover_text(tab.tip()).clicked() {
+                    for tab in RibbonTab::MAIN.into_iter().skip(shown) {
+                        if ui.selectable_label(self.x.tab.parent() == tab, tab.title()).on_hover_text(tab.tip()).clicked() {
                             pick = Some(tab);
                             ui.close();
                         }
@@ -282,6 +328,10 @@ impl SnagApp {
             let tabs_end = ui.cursor().min.x;
             let right = ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_space(6.0);
+                if look::icon_button(ui, ph::QUESTION, t("Help")).clicked() {
+                    self.settings.ribbon_folded = false;
+                    self.switch_tab(&ctx, RibbonTab::Help);
+                }
                 self.replay_pill(ui, &ctx);
                 let snap = self.x.stream.snap.clone();
                 if snap.on_air() && crate::app::stream_ui::live_badge(ui, &snap).clicked() {
@@ -312,6 +362,30 @@ impl SnagApp {
                 d.insert_temp(egui::Id::unique("ribbon-tabs-fit"), (shown, tabs_end, row_right - right.inner));
             });
         });
+        let sections: &[RibbonTab] = match self.x.tab.parent() {
+            RibbonTab::Tools => &RibbonTab::PICTURE,
+            RibbonTab::Studio => &[RibbonTab::Studio, RibbonTab::Stream],
+            _ => &[],
+        };
+        if !sections.is_empty() {
+            egui::ScrollArea::horizontal().id_salt("sections").show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.add_space(6.0);
+                    for &tab in sections {
+                        let resp = look::tab(ui, tab.name(), tab.tip(), self.x.tab == tab);
+                        keys_ui::note_tab(&resp, tab);
+                        if resp.clicked() {
+                            self.settings.ribbon_folded = false;
+                            self.switch_tab(&ctx, tab);
+                        }
+                    }
+                });
+            });
+        }
+        if self.x.tab == RibbonTab::Home {
+            keys_ui::set_scope(ui, None);
+            return;
+        }
         if self.settings.ribbon_folded {
             crate::app::keys_ui::set_scope(ui, None);
             return;
@@ -358,7 +432,8 @@ impl SnagApp {
     /// The current tab's groups, then More.
     fn band_groups(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         match self.x.tab {
-            RibbonTab::Home => self.band_home(ui, ctx),
+            RibbonTab::Home => return,
+            RibbonTab::Tools => self.band_home(ui, ctx),
             RibbonTab::Capture => self.band_capture(ui, ctx),
             RibbonTab::Record => self.band_record(ui, ctx),
             RibbonTab::Studio => self.band_studio(ui, ctx),
@@ -369,7 +444,9 @@ impl SnagApp {
             RibbonTab::View => self.band_view(ui, ctx),
             RibbonTab::Help => self.band_help(ui),
         }
-        self.commands_group(ui, ctx);
+        if self.x.tab.picture() || self.x.tab == RibbonTab::Help {
+            self.commands_group(ui, ctx);
+        }
     }
 
     pub(crate) fn switch_tab(&mut self, ctx: &egui::Context, tab: RibbonTab) {
@@ -389,7 +466,11 @@ impl SnagApp {
             });
             self.x.studio = None;
         }
+        if self.x.tab != tab && matches!(tab, RibbonTab::Stream | RibbonTab::Record) {
+            self.status.clear();
+        }
         self.x.tab = tab;
+        self.settings.last_tab = tab.saved().into();
     }
 
     fn capture_tool(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, big: bool, icon: &str, a: Action, label: &str, tip: &str) {
@@ -438,10 +519,6 @@ impl SnagApp {
                 self.capture_tool(ui, ctx, false, ph::MONITOR, Action::Screen, t("Screen"), t("Capture the screen the mouse is on"));
                 self.capture_tool(ui, ctx, false, ph::SCROLL, Action::Scrolling, t("Scrolling"), t("Capture a whole long page by scrolling it"));
             });
-        });
-        look::group(ui, t("Record"), |ui| {
-            self.record_button(ui, ctx);
-            look::column(ui, |ui| self.record_choices(ui));
         });
         let has = self.current.is_some();
         look::group(ui, t("Clipboard"), |ui| {
@@ -668,6 +745,193 @@ impl SnagApp {
                 look::check(ui, &mut self.settings.include_cursor, t("Mouse pointer"), t("Include the mouse pointer (you can move it afterwards)"));
             });
         });
+        look::group(ui, t("Guides"), |ui| {
+            let on = self.mini == Some(Mini::Steps);
+            if look::big_tool(ui, ph::FOOTPRINTS, if on { t("Stop steps") } else { t("Steps") }, &format!("{}{}", t("Every click takes a numbered picture, for a step-by-step guide"), kbd(&self.settings, Action::RecordSteps)), true, on).clicked() {
+                self.do_action(ctx, Action::RecordSteps);
+            }
+            look::column(ui, |ui| {
+                if look::small_tool(ui, ph::IMAGES_SQUARE, t("GIF slideshow"), t("Make a GIF slideshow from the pictures in Recent"), self.entries.len() >= 2).clicked() {
+                    self.slideshow(ctx);
+                }
+            });
+        });
+    }
+
+    pub(super) fn home_view(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(pal().bg).inner_margin(16)).show(ui, |ui| {
+            self.pane_here(ui, keys_ui::Pane::Canvas, ui.max_rect());
+            let offset = ((ui.available_height() - 384.0) * 0.35).max(6.0);
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.add_space(offset);
+                ui.vertical_centered(|ui| {
+                    ui.set_max_width(620.0);
+                    ui.label(RichText::new("Snagster").size(30.0).strong().color(pal().strong));
+                    ui.add_space(20.0);
+                    for (tab, icon, subtitle, color) in [
+                        (RibbonTab::Tools, ph::CAMERA, RibbonTab::Capture.tip(), pal().link),
+                        (RibbonTab::Record, ph::VIDEO_CAMERA, RibbonTab::Record.tip(), pal().err),
+                        (RibbonTab::Studio, ph::BROADCAST, RibbonTab::Studio.tip(), pal().link),
+                    ] {
+                        let width = ui.available_width();
+                        let (r, response) = ui.allocate_exact_size(vec2(width, grown(86.0, 48.0)), Sense::click());
+                        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tab.title()));
+                        if tab == RibbonTab::Tools {
+                            self.canvas_here(response.id);
+                        }
+                        let p = ui.painter();
+                        let active = response.hovered() || response.has_focus();
+                        p.rect_filled(r, 10, if active { pal().widget_hover } else { pal().panel });
+                        if active {
+                            p.rect_stroke(r, 10, Stroke::new(1.5, pal().link), egui::StrokeKind::Inside);
+                        }
+                        p.text(pos2(r.left()+38.0, r.center().y), Align2::CENTER_CENTER, icon, FontId::new(30.0, look::icons()), color);
+                        let label = p.layout(tab.title().into(), FontId::proportional(19.0), pal().strong, (width-96.0).max(1.0));
+                        let desc = p.layout(subtitle.into(), FontId::proportional(13.0), pal().dim, (width-96.0).max(1.0));
+                        let show = desc.size().y + label.size().y + 8.0 <= r.height();
+                        let y = r.center().y - (label.size().y + if show { desc.size().y + 4.0 } else { 0.0 }) * 0.5;
+                        let dy = label.size().y + 4.0;
+                        p.galley(pos2(r.left()+76.0, y), label, pal().strong);
+                        if show {
+                            p.galley(pos2(r.left()+76.0, y+dy), desc, pal().dim);
+                        }
+                        if response.on_hover_text(subtitle).clicked() {
+                            self.settings.ribbon_folded = false;
+                            self.switch_tab(ctx, tab);
+                        }
+                        ui.add_space(7.0);
+                    }
+                });
+            });
+        });
+    }
+
+    pub(super) fn stream_view(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(pal().bg).inner_margin(16)).show(ui, |ui| {
+            self.pane_here(ui, keys_ui::Pane::Canvas, ui.max_rect());
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.set_max_width(720.0);
+                    ui.add_space(24.0);
+                    let snap = self.x.stream.snap.clone();
+                    ui.label(RichText::new(ph::BROADCAST).family(look::icons()).size(38.0).color(pal().link));
+                    ui.heading(stream_ui::state_label(&snap));
+                    let target = &self.settings.stream;
+                    ui.label(tf("To {service}, {source}", &[
+                        ("service", &stream_ui::services_named(target.service, target.also_on().map(|a| a.service))),
+                        ("source", t(target.source.label())),
+                    ]));
+                    ui.add_space(14.0);
+                    if let Some(stats) = &snap.stats {
+                        ui.vertical(|ui| stream_ui::stream_details(ui, stats, self.x.stream.health_line.as_ref()));
+                    }
+                    let settings = ui.button(t("Stream settings"));
+                    self.canvas_here(settings.id);
+                    if settings.clicked() {
+                        self.settings_open = true;
+                        self.settings_tab = SettingsTab::Streaming;
+                    }
+                    if ui.button(t("Studio")).clicked() {
+                        self.switch_tab(ctx, RibbonTab::Studio);
+                    }
+                    if self.screenshot.is_none() && !self.status.is_empty() {
+                        ui.label(crate::i18n::tr(&self.status));
+                    }
+                });
+            });
+        });
+    }
+
+    /// Keep the recording controls and saved clips independent of the
+    /// picture editor. The recent-file scan runs on the existing worker.
+    pub(crate) fn record_view(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        if self.persist {
+            self.poll_earlier(ctx);
+        }
+        let mut clips: Vec<PathBuf> = self.videos.iter().map(|v| v.path.clone()).collect();
+        for item in self.earlier.items.iter().filter(|item| item.video) {
+            if !clips.contains(&item.path) {
+                clips.push(item.path.clone());
+            }
+        }
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(pal().bg).inner_margin(16)).show(ui, |ui| {
+            self.pane_here(ui, keys_ui::Pane::Canvas, ui.max_rect());
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.set_max_width(720.0);
+                    ui.add_space(20.0);
+                    egui::Frame::new().fill(pal().panel).corner_radius(12).inner_margin(20).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        let recording = self.is_recording();
+                        ui.label(RichText::new(ph::VIDEO).family(look::icons()).size(38.0).color(if recording { look::REC } else { pal().link }));
+                        ui.heading(if recording { t("Recording") } else { t("Record video") });
+                        let f = self.settings.rec_format;
+                        let gif = f == crate::video::VideoFormat::Gif;
+                        let fps = if gif { self.settings.gif_fps } else { self.settings.video_fps };
+                        let mut summary = format!("{}   ·   {fps} fps", f.ext().to_uppercase());
+                        if !gif && crate::audio::AudioSource::supported() {
+                            summary.push_str(&format!("   ·   {}", t(self.settings.audio_source.label())));
+                        }
+                        ui.label(RichText::new(summary).color(pal().dim));
+                        ui.add_space(12.0);
+                        let w = (ui.available_width() - 12.0).min(340.0);
+                        let label = if recording { t("Stop recording").to_string() } else { format!("{} · {}", t("Record"), t("Area")) };
+                        let start = egui::Button::new(RichText::new(label).strong()).min_size(vec2(w, 40.0));
+                        let action = ui.add_enabled(recording || self.capturing.is_none(), start);
+                        self.canvas_here(action.id);
+                        if action.clicked() {
+                            if recording {
+                                self.stop_job();
+                            } else {
+                                self.do_action(ctx, Action::RecordGif);
+                            }
+                        }
+                        if !recording && ui.add_enabled(self.capturing.is_none(), egui::Button::new(t("Whole screen")).min_size(vec2(w, 34.0))).clicked()
+                            && let Some(rect) = self.screen_under_pointer()
+                        {
+                            self.start_record(ctx, rect);
+                        }
+                        if self.mini == Some(Mini::Video) && ui.button(if self.paused() { t("Resume") } else { t("Pause") }).clicked() {
+                            self.toggle_pause();
+                        }
+                        if self.screenshot.is_none() && !self.status.is_empty() {
+                            ui.add_space(6.0);
+                            ui.label(RichText::new(crate::i18n::tr(&self.status)).color(pal().dim));
+                        }
+                        self.screen_access_link(ui);
+                    });
+                    ui.add_space(18.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.heading(t("Recordings"));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button(t("Recordings folder")).clicked() {
+                                let folder = PathBuf::from(&self.settings.video_folder);
+                                let _ = std::fs::create_dir_all(&folder);
+                                self.open_folder(&folder);
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+                    if clips.is_empty() {
+                        ui.label(RichText::new(t("Your captures show up here.")).color(pal().dim));
+                    }
+                    for path in clips.iter().take(60) {
+                        let name = path.file_name().unwrap_or_default().to_string_lossy();
+                        egui::Frame::new().fill(pal().panel).corner_radius(6).inner_margin(10).show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(ph::PLAY).family(look::icons()).color(pal().link).size(20.0));
+                                if ui.add_sized(vec2((ui.available_width() - 44.0).max(40.0), 26.0), egui::Button::new(name.as_ref()).truncate().frame(false)).on_hover_text(path.display().to_string()).clicked() {
+                                    self.open_file(path);
+                                }
+                                if look::icon_button(ui, ph::FOLDER_OPEN, t("Show in folder")).clicked() {
+                                    self.reveal(path);
+                                }
+                            });
+                        });
+                    }
+                });
+            });
+        });
     }
 
     fn band_record(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -701,12 +965,6 @@ impl SnagApp {
                 look::check(ui, &mut self.settings.gif_cursor, t("Mouse pointer"), t("Show the mouse pointer in recordings"));
             });
         });
-        look::group(ui, t("Guides"), |ui| {
-            let on = self.mini == Some(Mini::Steps);
-            if look::big_tool(ui, ph::FOOTPRINTS, if on { t("Stop steps") } else { t("Steps") }, &format!("{}{}", t("Every click takes a numbered picture, for a step-by-step guide"), kbd(&self.settings, Action::RecordSteps)), true, on).clicked() {
-                self.do_action(ctx, Action::RecordSteps);
-            }
-        });
         look::group(ui, t("Recordings"), |ui| {
             let last = self.videos.first().map(|v| v.path.clone());
             look::column(ui, |ui| {
@@ -728,9 +986,6 @@ impl SnagApp {
                 if look::small_tool(ui, ph::GEAR, t("Video settings"), t("Formats, quality, sound and where videos go"), true).clicked() {
                     self.settings_open = true;
                     self.settings_tab = SettingsTab::Recording;
-                }
-                if look::small_tool(ui, ph::IMAGES_SQUARE, t("GIF slideshow"), t("Make a GIF slideshow from the pictures in Recent"), self.entries.len() >= 2).clicked() {
-                    self.slideshow(ctx);
                 }
             });
         });
@@ -1060,7 +1315,7 @@ impl SnagApp {
             tab => look::group(ui, t("Commands"), |ui| {
                 look::column(ui, |ui| {
                     look::small_menu(ui, ph::LIST, t("All commands"), tip, |ui| match tab {
-                        RibbonTab::Home => self.file_menu(ui),
+                        RibbonTab::Home | RibbonTab::Tools => self.file_menu(ui),
                         RibbonTab::Capture => self.capture_menu(ui, ctx),
                         RibbonTab::Record => self.record_menu(ui, ctx),
                         RibbonTab::Edit => self.edit_menu(ui),
@@ -1155,12 +1410,31 @@ mod tests {
             RibbonTab::Share => 7,
             RibbonTab::View => 8,
             RibbonTab::Help => 9,
+            RibbonTab::Tools => 10,
         };
         for (i, t) in RibbonTab::ALL.iter().enumerate() {
             assert_eq!(index(*t), i, "{t:?} out of place");
         }
         assert_eq!(RibbonTab::default(), RibbonTab::Home);
         assert_eq!(RibbonTab::ALL[0], RibbonTab::default());
+    }
+
+    #[test]
+    fn restore_each_section_independent_of_language_and_fall_back_to_home() {
+        for tab in RibbonTab::ALL {
+            let mut settings = Settings::default();
+            settings.last_tab = tab.saved().into();
+            let json = serde_json::to_string(&settings).unwrap();
+            let loaded: Settings = serde_json::from_str(&json).unwrap();
+            assert_eq!(RibbonTab::restore(&loaded.last_tab), tab);
+        }
+        assert_eq!(RibbonTab::restore("removed"), RibbonTab::Home);
+        assert_eq!(RibbonTab::restore(&Settings::default().last_tab), RibbonTab::Home);
+        assert_eq!(RibbonTab::MAIN.map(RibbonTab::saved), ["home", "screenshot", "record", "studio"]);
+        for tab in [RibbonTab::Edit, RibbonTab::View, RibbonTab::Image, RibbonTab::Share] {
+            assert_eq!(tab.parent(), RibbonTab::Tools);
+        }
+        assert_eq!(RibbonTab::Stream.parent(), RibbonTab::Studio);
     }
 
     #[test]
@@ -1258,15 +1532,16 @@ mod tests {
             out.textures_delta.clear();
         }
         let tabs = ctx.data(|d| d.get_temp(egui::Id::unique("ribbon-tabs-fit"))).expect("tab row drawn");
-        let band = ctx.data(|d| d.get_temp(egui::Id::unique("ribbon-band-fit"))).expect("band drawn");
+        let band = if a.x.tab == RibbonTab::Home { (0, 0, 0.0, width) } else { ctx.data(|d| d.get_temp(egui::Id::unique("ribbon-band-fit"))).expect("band drawn") };
         (tabs, band)
     }
 
     #[test]
     fn a_wide_window_shows_every_tab_and_group() {
         let mut a = SnagApp::blank(Settings::default(), false, None);
+        a.x.tab = RibbonTab::Tools;
         let ((tabs, _, _), (shown, count, right, band_right)) = ribbon_at(&mut a, 1600.0);
-        assert_eq!(tabs, RibbonTab::ALL.len());
+        assert_eq!(tabs, RibbonTab::MAIN.len());
         assert!(count > 3);
         assert_eq!(shown, count, "Home's groups all fit at 1600");
         assert!(right <= band_right + 0.5);
@@ -1280,7 +1555,7 @@ mod tests {
         for tab in RibbonTab::ALL.into_iter().filter(|t| *t != RibbonTab::Studio) {
             a.switch_tab(&egui::Context::default(), tab);
             let ((tabs, tabs_end, buttons_start), (shown, count, right, band_right)) = ribbon_at(&mut a, crate::app::MIN_SIZE.x);
-            assert!(tabs < RibbonTab::ALL.len(), "{tab:?}: some tabs go to the menu");
+            assert!(tabs <= RibbonTab::MAIN.len());
             assert!(tabs_end <= buttons_start + 0.5, "{tab:?}: the tabs run into the buttons ({tabs_end} > {buttons_start})");
             assert!(shown <= count);
             assert!(right <= band_right + 0.5, "{tab:?}: the band is cut off ({right} > {band_right})");

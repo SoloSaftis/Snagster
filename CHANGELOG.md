@@ -2,6 +2,12 @@
 
 What changed for people using Snagster, per version.
 
+## 0.10.11 – 2026-12-20
+
+- Home opens Screenshot, Record or Live. Snagster remembers the last section you used when you quit. Opening a picture goes straight to the editor.
+- Screenshot brings together Tools, Capture, Edit, Image, View and Share. Step guides and GIF slideshows are under Capture.
+- Record shows recording controls and recent videos. Live groups Studio and Stream. Switching sections keeps the picture you were editing.
+
 ## 0.10.10 – 2026-12-20
 
 - Fixed unreadable hardware-encoded videos on AMD Linux systems where the VA-API driver left H.264 slice headers empty.

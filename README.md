@@ -16,7 +16,7 @@ Windows · Mac · Linux · 86 languages · works offline · written in Rust · f
 
 If Snagster saves you time, a small tip is a nice thank-you: buy me a coffee. Snagster stays free either way.
 
-<img src="assets/screenshots/snagster.png" alt="Snagster: the ribbon with tabs and tools at the top, drawing tools on the left, the picture with arrows, steps and a callout in the middle, options on the right" width="900">
+<img src="assets/screenshots/snagster.png" alt="Screenshot with annotation tools, the image canvas and drawing options" width="900">
 
 </div>
 
@@ -33,6 +33,14 @@ flatpak install --user "$HOME/Downloads/Snagster-linux-x86_64.flatpak"
 Open **Snagster** from the apps menu and press **Print Screen**. Approve screen sharing when your desktop asks. Use **Record** for a short test and play it back before streaming.
 
 Flatpak supplies the application libraries and runtime. Your desktop provides graphics drivers, screen sharing and PipeWire. Snagster uses the PipeWire socket for audio, including your default microphone. Check your sound selection before recording or going live.
+
+## Find your tools
+
+Choose **Screenshot**, **Record** or **Live** from **Home**. Snagster remembers your last section when you quit. Reopening a section does not start a recording or broadcast.
+
+- **Screenshot** includes Tools, Capture, Edit, Image, View and Share.
+- **Record** lets you select an area or the whole screen and play saved clips.
+- **Live** includes Studio for arranging scenes and Stream for choosing a service and going live.
 
 ## What it does
 
@@ -51,7 +59,7 @@ Flatpak supplies the application libraries and runtime. Your desktop provides gr
 - **Never stops answering** – saving, exporting, opening files and making guides all happen in the background, so the window stays quick even with big captures.
 - **Everything you took, at hand** – the Recent strip lists this session's captures and the pictures and videos already on your computer, newest first. Settings and dialogs open in their own windows, and opening Snagster again brings the running one to the front (more than one at a time is a setting).
 - **Your language** – 86 languages, picked automatically from your computer and changeable at any time; right-to-left languages read right to left.
-- **A ribbon like Word's** – tabs for Home, Capture, Record, Studio, Stream, Edit, Image, Share, View and Help, every tool with an icon and an explanation when you point at it. Everything works from the keyboard too: F6 moves between the ribbon, the tools, the picture and the options, and on Windows Alt shows key tips as in Office.
+- **A ribbon like Word's** – four main tabs with a separate Help button, every tool with an icon and an explanation when you point at it. Everything works from the keyboard too: F6 moves between the ribbon, the tools, the picture and the options, and on Windows Alt shows key tips as in Office.
 - **Keeps itself up to date** – Snagster checks for a new version once a day (you can turn it off) and installs it with one click.
 - **For AI apps** – Snagster is an MCP server with 82 tools that reach every button and setting: Claude, ChatGPT, Cursor, VS Code and local AI (Ollama, LM Studio, llama.cpp through apps such as Open WebUI) can capture, mark up, read text, record videos, run Studio and go live.
 
@@ -60,10 +68,14 @@ Flatpak supplies the application libraries and runtime. Your desktop provides gr
 when you start a live stream).
 
 <div align="center">
+<img src="assets/screenshots/home.png" alt="Home with Screenshot, Record and Live" width="900">
+<br><br>
+<img src="assets/screenshots/record.png" alt="Record an area or the whole screen and find saved recordings" width="900">
+<br><br>
 <img src="assets/screenshots/studio.png" alt="Studio mode: scenes and sources on the left, the live picture in the middle, the selected source and the sound mixer on the right" width="900">
 <br><sub>Studio mode: build scenes from screens, windows, pictures and text, each with its own sound, draw on the screen with live ink, then record or go live.</sub>
 <br><br>
-<img src="assets/screenshots/stream.png" alt="The Stream tab while streaming Studio: Go live, a button for each scene, the scene's sounds, the service and what to stream" width="900">
+<img src="assets/screenshots/stream.png" alt="Live, Stream section with the scene buttons, audio controls and broadcast status" width="900">
 <br><sub>The Stream tab: switch scenes and mute sounds while you are live.</sub>
 <br><br>
 <img src="assets/screenshots/streaming-settings.png" alt="Streaming settings: Twitch as the main service, YouTube under Also stream to, picture size, frame rate, bitrate, the video encoder, sound and reconnecting" width="620">

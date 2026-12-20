@@ -479,6 +479,7 @@ pub const SETTINGS: &[SettingKey] = &[
     k("stream.cursor", Kind::Bool, "Show the mouse pointer in the stream."),
     k("stream.record_copy", Kind::Bool, "Also record what is streamed."),
     ko("stream.also", Kind::List, "More services to stream to at once (up to 4; their keys are set by the person)."),
+    SettingKey { key: "last_tab", kind: Kind::Text, who: Who::Internal, help: "The workspace restored at launch." },
     k("ribbon_folded", Kind::Bool, "The ribbon is folded away."),
     // Kept by the window as the person moves between panes; AI apps open a pane with the
     // `settings` window command instead.

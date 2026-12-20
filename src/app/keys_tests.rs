@@ -113,7 +113,7 @@ fn f6_goes_round_every_pane_and_the_screen_reader_follows() {
     k.key(Key::F6);
     assert_eq!(k.pane(), Some(Pane::Ribbon));
     let it = k.item().expect("a ribbon control");
-    assert_eq!(it.tab, Some(RibbonTab::Home), "F6 lands on the open tab, as in Office");
+    assert_eq!(it.tab, Some(RibbonTab::Tools), "F6 lands on the open tab, as in Office");
     k.reader_follows();
     k.key(Key::F6);
     assert_eq!(k.pane(), Some(Pane::Tools));
@@ -175,7 +175,7 @@ fn arrows_move_within_a_pane_and_never_out_of_it() {
     // In the ribbon Right goes along the tabs, Down into the band, and Up out of the band
     // stays in the ribbon.
     k.press(Key::F6, Modifiers::SHIFT);
-    assert_eq!(k.item().and_then(|i| i.tab), Some(RibbonTab::Home));
+    assert_eq!(k.item().and_then(|i| i.tab), Some(RibbonTab::Tools));
     k.key(Key::ArrowRight);
     assert_eq!(k.item().and_then(|i| i.tab), Some(RibbonTab::Capture));
     k.key(Key::ArrowLeft);
@@ -322,7 +322,7 @@ fn alt_puts_the_keyboard_on_the_open_tab_and_esc_gives_it_back() {
     let canvas = k.focused();
     assert_eq!(k.pane(), Some(Pane::Canvas));
     k.alt_tap();
-    assert_eq!(k.item().and_then(|i| i.tab), Some(RibbonTab::Home), "as in Office, the open tab has the keyboard");
+    assert_eq!(k.item().and_then(|i| i.tab), Some(RibbonTab::Tools), "as in Office, the open tab has the keyboard");
     k.reader_follows();
     k.key(Key::Escape);
     assert_eq!(k.app.x.keys.tips, Tips::Off);
@@ -371,12 +371,12 @@ fn key_tips_open_a_tab_then_run_its_tool_as_each_system_does() {
         assert_eq!(k.app.x.keys.tips, Tips::Off);
     }
     // Alt+letter opens a tab at once on Windows and Linux.
-    k.app.switch_tab(&k.ctx.clone(), RibbonTab::Home);
+    k.app.switch_tab(&k.ctx.clone(), RibbonTab::Tools);
     k.frame(Vec::new());
     let edit = k.tip_of(Scope::TabRow, t("Edit"));
     k.alt_and(Key::from_name(&edit).unwrap());
     if style == TipStyle::Off {
-        assert_eq!(k.app.x.tab, RibbonTab::Home, "Option+letter types on a Mac");
+        assert_eq!(k.app.x.tab, RibbonTab::Tools, "Option+letter types on a Mac");
     } else {
         assert_eq!(k.app.x.tab, RibbonTab::Edit);
         assert_eq!(k.app.x.keys.tips, Tips::Band);
@@ -404,7 +404,7 @@ fn a_tab_letter_does_not_also_choose_a_tool() {
 #[test]
 fn every_tab_has_a_key_tip_of_its_own_in_every_language() {
     // The tab row's tips, worked out from the tabs' names in each language.
-    const TABS: [&str; 11] = ["File", "Home", "Capture", "Record", "Studio", "Stream", "Edit", "Image", "Share", "View", "Help"];
+    const TABS: [&str; 12] = ["File", "Home", "Tools", "Capture", "Record", "Studio", "Stream", "Edit", "Image", "Share", "View", "Help"];
     assert_eq!(TABS.len(), RibbonTab::ALL.len() + 1, "a new tab belongs here too");
     for code in crate::i18n::CODES {
         let names: Vec<&str> = TABS.iter().map(|s| crate::i18n::t_in(code, s)).collect();
@@ -646,4 +646,20 @@ fn always_exit_turns_closing_to_the_tray_off() {
         }
     }
     assert!(found, "no Tab position reached Always exit");
+}
+
+#[test]
+fn no_picture_panes_in_home_record_or_stream() {
+    let mut k = Keys::new();
+    for tab in [RibbonTab::Record, RibbonTab::Stream, RibbonTab::Home] {
+        k.app.switch_tab(&k.ctx.clone(), tab);
+        k.frame(Vec::new());
+        k.frame(Vec::new());
+        assert!(!k.app.x.keys.panes.iter().any(|(pane, _)| matches!(pane, Pane::Tools | Pane::Options | Pane::Recent)));
+        assert!(!k.app.x.keys.last.iter().any(|i| matches!(i.scope, Scope::Tools | Scope::Recent)));
+    }
+    k.app.switch_tab(&k.ctx.clone(), RibbonTab::Tools);
+    k.frame(Vec::new());
+    k.frame(Vec::new());
+    assert!(k.app.x.keys.last.iter().any(|i| i.scope == Scope::Tools));
 }
