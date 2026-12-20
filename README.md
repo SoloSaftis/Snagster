@@ -50,6 +50,12 @@ Open **Snagster** from the apps menu and press **Print Screen**. Approve screen 
 
 Flatpak supplies the application libraries and runtime. Your desktop provides graphics drivers, screen sharing and PipeWire. Snagster uses the PipeWire socket for audio, including your default microphone. Check your sound selection before recording or going live.
 
+### KDE Plasma shortcuts
+
+Left-click the tray icon to open **All-in-One**. Close the panel with **×** or **Esc**. Right-click the icon for the editor, settings or **Quit**. To keep shortcuts active when closing the editor, enable the tray icon and **Closing the window keeps Snagster running there** in Settings.
+
+For Print Screen to work even after Quit, open **System Settings → Keyboard → Shortcuts** and add a command. Use `/usr/bin/snagster --action AllInOne` for native packages or `flatpak run io.github.SoloSaftis.Snagster --action AllInOne` for Flatpak. Assign **Print Screen** to that command and remove any conflicting Print Screen assignments. This launches Snagster on demand or sends the capture request to the running app.
+
 ## Find your tools
 
 Choose **Screenshot**, **Record** or **Live** from **Home**. Snagster remembers your last section when you quit. Reopening a section does not start a recording or broadcast.

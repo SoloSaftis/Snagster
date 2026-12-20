@@ -663,3 +663,22 @@ fn no_picture_panes_in_home_record_or_stream() {
     k.frame(Vec::new());
     assert!(k.app.x.keys.last.iter().any(|i| i.scope == Scope::Tools));
 }
+
+#[test]
+fn tray_click_opens_all_in_one_and_close_returns_to_tray() {
+    let mut k = Keys::new();
+    k.app.settings.panel.tab = 3;
+    k.app.settings.close_hint_seen = true;
+    k.app.tray_tx.send(crate::tray::TrayCmd::TogglePanel).unwrap();
+    k.app.poll_tray(&k.ctx);
+    assert!(k.app.panel_open);
+    assert_eq!(k.app.settings.panel.tab, 0);
+    k.app.on_close(&k.ctx, true);
+    assert!(!k.app.panel_open && k.app.in_tray && !k.app.quitting);
+    k.app.tray_tx.send(crate::tray::TrayCmd::Editor).unwrap();
+    k.app.poll_tray(&k.ctx);
+    assert!(!k.app.in_tray && !k.app.panel_open);
+    k.app.tray_tx.send(crate::tray::TrayCmd::Quit).unwrap();
+    k.app.poll_tray(&k.ctx);
+    assert!(k.app.quitting);
+}

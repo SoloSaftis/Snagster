@@ -2,6 +2,12 @@
 
 What changed for people using Snagster, per version.
 
+## 0.10.13 – 2026-12-21
+
+- Left-click the tray icon on Linux or Windows to open the capture panel on All-in-One. Quit still exits the app.
+- On KDE Wayland, closing to the tray clears the taskbar and window switcher entries. New KDE profiles keep Snagster running on close. Existing preferences are preserved.
+- The compact panel on scaled Linux desktops uses smaller controls. On KDE Wayland it opens above other windows in the lower-right corner.
+
 ## 0.10.12 – 2026-12-20
 
 - Live moves preview resizing and conversion off the window thread and skips outdated frames when busy. Monitor discovery and sound meter startup no longer hold up opening Live. Wayland sessions without X11 skip repeated connection timeouts.

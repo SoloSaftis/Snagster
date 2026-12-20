@@ -48,7 +48,10 @@ pub(crate) const SIMPLE: &[(&str, Run)] = &[
         let _ = std::fs::create_dir_all(&f);
         a.open_folder(&f);
     }),
-    ("exit", |_, ctx| ctx.send_viewport_cmd(egui::ViewportCommand::Close)),
+    ("exit", |a, ctx| {
+        a.quitting = true;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }),
     ("panel", |a, ctx| a.enter_panel(ctx)),
     ("copy", |a, _| a.copy()),
     ("pin", |a, _| a.pin_current()),

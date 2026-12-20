@@ -300,11 +300,10 @@ pub fn has_tray() -> bool {
     system() != System::Gnome || std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default().to_ascii_lowercase().split(':').any(|d| d == "ubuntu")
 }
 
-/// Whether closing the window should keep Snagster running in the tray when nobody has
-/// chosen yet: on Windows (where capture tools live in the notification area), not on Linux
-/// or macOS, whose guidelines want it to be the person's choice.
+/// New profiles on Windows and KDE keep capture shortcuts available after close.
+/// Existing profiles retain their saved preference.
 pub fn close_to_tray_by_default() -> bool {
-    system() == System::Windows
+    matches!(system(), System::Windows | System::Kde)
 }
 
 /// The menu command that ends Snagster: "Exit" (Alt+F4) on Windows, "Quit" (Ctrl+Q / ⌘Q)

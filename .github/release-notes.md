@@ -1,10 +1,6 @@
 Capture your screen, mark it up, record it. Everything runs on your own computer.
 
-**New in 0.10.12**  Live prepares previews in the background and opens without waiting for meter startup or monitor discovery. Linux downloads now include DEB, RPM and Arch packages.
-
-**New in 0.10.11**  Choose Screenshot, Record or Live from Home. Screenshot contains the image tools. Record shows your recording controls and clips. Live brings Studio and Stream together. Snagster remembers the last section you opened.
-
-**New in 0.10.10**  Linux recordings and streams can use PipeWire computer sound and microphone audio. Studio recordings use the scene mixer. Fixed unreadable H.264 videos on affected AMD Linux systems. Guides protect their source images. This version also adds live ink on X11 and macOS and translates the Getting started and What's new pages.
+**New in 0.10.13**  Left-click the Linux or Windows tray icon for All-in-One. The compact panel fits scaled Linux displays and opens in the lower-right corner on KDE Wayland. Closing to the tray on KDE Wayland removes the window from the taskbar and Alt+Tab. Choose Quit to exit.
 
 ## Download
 

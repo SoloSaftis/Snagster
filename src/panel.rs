@@ -11,6 +11,12 @@ use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Rich
 
 pub const PANEL_SIZE: Vec2 = Vec2::new(780.0, 236.0);
 
+/// Keep the panel legible at 1x. On scaled Linux displays reduce the whole
+/// layout together, including hit targets, without shrinking the editor.
+pub fn compact_zoom(native: f32) -> f32 {
+    if cfg!(target_os = "linux") { (1.15 / native.max(1.0)).clamp(0.8, 1.0) } else { 1.0 }
+}
+
 /// Whether Windows draws the window's corners round (Windows 11, once asked by
 /// `round_window_corners`); the panel then paints square ones inside them.
 static SYSTEM_ROUNDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -662,4 +668,12 @@ mod tests {
         let pr = preset_from_panel(&PanelSettings::default(), true);
         assert_eq!(pr.combo, Preset::default().combo);
     }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn compact_panel_preserves_native_size_at_one_and_bounds_fractional_scaling() {
+    assert_eq!(compact_zoom(1.0), 1.0);
+    assert_eq!(compact_zoom(1.45), 0.8);
+    assert_eq!(compact_zoom(2.0), 0.8);
 }

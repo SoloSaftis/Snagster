@@ -1,6 +1,6 @@
 [package]
 name = "snagster"
-version = "0.10.12"
+version = "0.10.13"
 edition = "2024"
 # let-chains and other newer Rust: older compilers stop with a clear message.
 rust-version = "1.88"

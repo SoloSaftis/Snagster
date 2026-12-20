@@ -174,3 +174,101 @@ mod tests {
         assert!(!s.contains("\n});evil();"));
     }
 }
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Mode {
+    #[default]
+    Editor,
+    Tray,
+    Panel,
+}
+
+/// Wayland cannot unminimize a window, place it, or remove it from the task switcher.
+/// Only change our editor, never a dialog or a recording bar. Run transitions in order.
+#[derive(Default)]
+pub struct TrayWindow {
+    mode: Mode,
+    jobs: Option<crate::app::work::Jobs<()>>,
+    restore: Option<eframe::egui::Vec2>,
+}
+
+impl TrayWindow {
+    pub fn update(&mut self, mode: Mode, native: f32, editor: eframe::egui::Vec2) {
+        if mode == self.mode {
+            return;
+        }
+        let old = std::mem::replace(&mut self.mode, mode);
+        if mode == Mode::Panel {
+            self.restore = Some(editor);
+        }
+        let editor = if old == Mode::Panel { self.restore.take().unwrap_or(editor) } else { editor };
+        let jobs = self.jobs.get_or_insert_with(crate::app::work::Jobs::new);
+        jobs.finished(usize::MAX);
+        jobs.queue(move || {
+            let name = script_name("tray");
+            if old == Mode::Panel {
+                // KWin reports the frame margins only after the decoration change commits.
+                let reset = format!(r#"for (const w of workspace.windowList()) {{
+                    if (w.pid === {} && w.normalWindow && (w.caption === "Snagster" || w.caption.endsWith(" – Snagster"))) {{
+                        w.keepAbove = false;
+                        w.noBorder = false;
+                    }}
+                }}"#, std::process::id());
+                if run(&name, &reset).is_ok() {
+                    unload(&name);
+                }
+            }
+            // Let Wayland commit the changed minimum size and decorations first.
+            if mode == Mode::Panel || old == Mode::Panel {
+                std::thread::sleep(std::time::Duration::from_millis(90));
+            }
+            let script = tray_script(std::process::id(), old, mode, native, editor);
+            if run(&name, &script).is_ok() {
+                unload(&name);
+            }
+        });
+    }
+}
+
+fn tray_script(pid: u32, old: Mode, mode: Mode, native: f32, editor: eframe::egui::Vec2) -> String {
+    let size = crate::panel::PANEL_SIZE * crate::panel::compact_zoom(native);
+    format!(r#"(function () {{
+    for (const w of workspace.windowList()) {{
+        if (w.pid !== {pid} || !w.normalWindow || !(w.caption === "Snagster" || w.caption.endsWith(" – Snagster"))) continue;
+        const a = workspace.clientArea(KWin.PlacementArea, w);
+        if ({was_panel}) {{
+            w.keepAbove = false;
+            w.noBorder = false;
+            const width = Math.min(a.width, {editor_w} + w.frameGeometry.width - w.clientGeometry.width);
+            const height = Math.min(a.height, {editor_h} + w.frameGeometry.height - w.clientGeometry.height);
+            w.frameGeometry = {{x:a.x+(a.width-width)/2, y:a.y+(a.height-height)/2, width, height}};
+        }}
+        if ({hidden}) {{
+            w.minimized = true;
+            w.skipTaskbar = true;
+            w.skipSwitcher = true;
+            return;
+        }}
+        if ({was_hidden}) {{
+            w.skipTaskbar = false;
+            w.skipSwitcher = false;
+        }}
+        if ({panel}) {{
+            w.keepAbove = true;
+            w.noBorder = true;
+            const width = {width}, height = {height};
+            w.frameGeometry = {{x:a.x+a.width-width-16, y:a.y+a.height-height-16, width, height}};
+        }}
+        if ({was_hidden} || {panel}) {{
+            w.minimized = false;
+            workspace.activeWindow = w;
+        }}
+        return;
+    }}
+}})();"#,
+        width = size.x.ceil(), height = size.y.ceil(),
+        editor_w = editor.x.round(), editor_h = editor.y.round(),
+        was_panel = old == Mode::Panel, was_hidden = old == Mode::Tray,
+        hidden = mode == Mode::Tray, panel = mode == Mode::Panel,
+    )
+}

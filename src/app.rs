@@ -544,6 +544,9 @@ pub struct SnagApp {
     bar_shared: Arc<Mutex<BarShared>>,
     /// Snagster's window is a native Wayland window (not X11 through XWayland).
     native_wayland: bool,
+    #[cfg(target_os = "linux")]
+    tray_window: crate::kwin::TrayWindow,
+    panel_maximized: bool,
     /// The main window's title as last sent (it names the open picture).
     title_sent: String,
     /// The connection that asks the desktop to bring the main window back (Wayland), and
@@ -770,6 +773,9 @@ impl SnagApp {
             bar: BarWindow::default(),
             bar_shared: Arc::default(),
             native_wayland: false,
+            #[cfg(target_os = "linux")]
+            tray_window: Default::default(),
+            panel_maximized: false,
             title_sent: "Snagster".into(),
             #[cfg(target_os = "linux")]
             wl: None,
@@ -1063,20 +1069,20 @@ impl SnagApp {
         }
     }
 
-    /// Out of sight, still running: hidden to the tray, or minimized on Wayland (a program can't
-    /// hide its window there).
     pub(crate) fn away_to_tray(&mut self, ctx: &egui::Context) {
-        if capture::desktop_screenshots_only() {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-        } else {
-            self.hide_to_tray(ctx);
-        }
+        self.hide_to_tray(ctx);
     }
 
-    /// Hide the window to the tray (it keeps running there).
+    /// Native Wayland ignores Visible(false). Minimize there, with KWin handling
+    /// taskbar visibility and activation when a tray click brings us back.
     pub(crate) fn hide_to_tray(&mut self, ctx: &egui::Context) {
         self.in_tray = true;
-        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        let cmd = if self.native_wayland {
+            egui::ViewportCommand::Minimized(true)
+        } else {
+            egui::ViewportCommand::Visible(false)
+        };
+        ctx.send_viewport_cmd(cmd);
     }
 
     /// Make the window visible again (after the tray).
@@ -4879,7 +4885,7 @@ impl SnagApp {
             capture::remember_window_screen(((m.x * ppp).round() as u32, (m.y * ppp).round() as u32));
         }
         let full = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
-        if !full && self.mini.is_none() && !self.bar.on && self.overlay.is_none() && self.size_wanted.is_none() {
+        if !full && !self.panel_open && !self.in_tray && self.mini.is_none() && !self.bar.on && self.overlay.is_none() && self.size_wanted.is_none() {
             self.normal_size = Some(ctx.input(|i| i.content_rect().size()));
         }
         if let Some((want, since)) = self.size_wanted {
@@ -5811,6 +5817,7 @@ impl SnagApp {
                     if self.panel_open {
                         self.hide_panel(ctx);
                     } else {
+                        self.settings.panel.tab = 0;
                         self.enter_panel(ctx);
                     }
                 }
@@ -5869,7 +5876,14 @@ impl SnagApp {
         if let (Some(o), Some(i)) = (outer, inner) {
             self.panel_restore = Some((pos2(o.min.x * ppp, o.min.y * ppp), i.size()));
         }
-        let size = crate::panel::PANEL_SIZE;
+        self.panel_maximized = ctx.input(|i| i.viewport().maximized == Some(true));
+        if self.panel_maximized {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
+        }
+        // Zoom applies next frame. Size this frame using the current scale.
+        let zoom = crate::panel::compact_zoom(ppp);
+        let size = crate::panel::PANEL_SIZE * (zoom / ctx.zoom_factor());
+        ctx.set_zoom_factor(zoom);
         let at = capture::cursor_pos().unwrap_or((0, 0));
         let mons = capture::monitors();
         let m = mons
@@ -5901,16 +5915,21 @@ impl SnagApp {
             return;
         }
         self.panel_open = false;
+        let zoom = ctx.zoom_factor();
+        ctx.set_zoom_factor(1.0);
         ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(true));
-        ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(MIN_SIZE));
+        ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(MIN_SIZE / zoom));
         if !UI_TEST.load(Ordering::Relaxed) {
             ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(egui::WindowLevel::Normal));
         }
         let ppp = ctx.input(|i| i.viewport().native_pixels_per_point).unwrap_or(1.0);
-        let (pos, size) = self.panel_restore.take().unwrap_or((pos2(120.0 * ppp, 80.0 * ppp), vec2(1280.0, 800.0)));
+        let (pos, size) = self.panel_restore.take().unwrap_or((pos2(120.0 * ppp, 80.0 * ppp), self.normal_size.unwrap_or(vec2(1280.0, 800.0))));
         let size = if size.x < MIN_SIZE.x || size.y < MIN_SIZE.y { vec2(1280.0, 800.0) } else { size };
-        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
-        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos2(pos.x / ppp, pos.y / ppp)));
+        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size / zoom));
+        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos2(pos.x / ppp / zoom, pos.y / ppp / zoom)));
+        if std::mem::take(&mut self.panel_maximized) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+        }
     }
 
     /// Close the panel: back to the taskbar corner (or the taskbar when there's no icon).
@@ -6342,10 +6361,21 @@ impl eframe::App for SnagApp {
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         let started = Instant::now();
         crate::drawing::frame(ctx, self.persist);
+        #[cfg(target_os = "linux")]
+        if !self.startup_done {
+            use raw_window_handle::{HasDisplayHandle as _, RawDisplayHandle};
+            self.native_wayland = matches!(frame.display_handle().map(|d| d.as_raw()), Ok(RawDisplayHandle::Wayland(_)));
+        }
         if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.logic_body(ctx))) {
             self.recovered(e);
         }
         self.bar_window_tick(ctx, frame);
+        #[cfg(target_os = "linux")]
+        if self.persist && self.native_wayland && crate::kwin::on_kde() {
+            use crate::kwin::Mode;
+            let mode = if self.in_tray { Mode::Tray } else if self.panel_open { Mode::Panel } else { Mode::Editor };
+            self.tray_window.update(mode, ctx.native_pixels_per_point().unwrap_or(1.0), self.normal_size.unwrap_or(vec2(1280.0, 800.0)));
+        }
         self.sweep_textures(started);
         self.watchdog("logic", started.elapsed());
     }
