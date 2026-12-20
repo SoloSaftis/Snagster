@@ -4,6 +4,7 @@ What changed for people using Snagster, per version.
 
 ## 0.10.10 – 2026-12-20
 
+- Fixed unreadable hardware-encoded videos on AMD Linux systems where the VA-API driver left H.264 slice headers empty.
 - Linux can record computer sound and the default microphone with PipeWire. MP4 files carry stereo AAC audio. Studio uses the scene mixer unless a recording request explicitly chooses another audio source.
 - Saving a guide over one of its input images now stops with a clear message, protecting the original and preventing repeated enlargement.
 

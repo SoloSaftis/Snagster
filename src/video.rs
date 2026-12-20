@@ -3278,7 +3278,7 @@ mod soft {
         height: u32,
         sps: Vec<u8>,
         pps: Vec<u8>,
-        sound: bool,
+        pub(super) sound: bool,
         pending: Vec<crate::encode::AudioPacket>,
         audio_at: u64,
     }
@@ -3288,7 +3288,7 @@ mod soft {
             Ok(Mux { w: Some(w), mp4: None, width, height, sps: Vec::new(), pps: Vec::new(), sound: false, pending: Vec::new(), audio_at: 0 })
         }
 
-        fn audio(&mut self, packets: Vec<crate::encode::AudioPacket>) -> Result<(), String> {
+        pub(super) fn audio(&mut self, packets: Vec<crate::encode::AudioPacket>) -> Result<(), String> {
             self.pending.extend(packets);
             let Some(m) = self.mp4.as_mut() else {
                 if self.pending.len() > 240 {
