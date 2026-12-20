@@ -77,6 +77,14 @@ fn asset_name_for(os: &str, app_image: bool, packaged: bool) -> &'static str {
 /// Flatpak (Flathub or our own) or a Snap the files are read-only and updates come from there, so
 /// Snagster doesn't download any. `None`: Snagster updates itself.
 pub fn managed_by() -> Option<&'static str> {
+    // DEB, RPM and pacman own this path. Never replace their files with a portable update.
+    #[cfg(target_os = "linux")]
+    {
+        static NATIVE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *NATIVE.get_or_init(|| std::env::current_exe().is_ok_and(|p| p == Path::new("/usr/bin/snagster"))) {
+            return Some("your Linux package manager");
+        }
+    }
     managed_by_from(std::env::var_os("FLATPAK_ID").is_some() || Path::new("/.flatpak-info").exists(), std::env::var_os("SNAP").is_some(), crate::packaged::from_store())
 }
 
