@@ -2,6 +2,11 @@
 
 What changed for people using Snagster, per version.
 
+## 0.10.12 – 2026-12-20
+
+- Live moves preview resizing and conversion off the window thread and skips outdated frames when busy. Monitor discovery and sound meter startup no longer hold up opening Live.
+- Install native packages on Debian, Ubuntu, Fedora and Arch Linux, with dependencies handled by the package manager.
+
 ## 0.10.11 – 2026-12-20
 
 - Home opens Screenshot, Record or Live. Snagster remembers the last section you used when you quit. Opening a picture goes straight to the editor.

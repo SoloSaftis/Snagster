@@ -354,6 +354,16 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends sway xdg-desktop-portal xdg-desktop-portal-wlr pipewire wireplumber dbus dbus-user-session
           dbus-run-session -- sh tests/portal-test.sh target/release/snagster
+      - name: Build and verify Debian, Fedora and Arch packages
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends libarchive-tools rpm
+          cd "$RUNNER_TEMP"
+          curl --retry 3 -fsSL -o nfpm.tgz https://github.com/goreleaser/nfpm/releases/download/v2.49.2/nfpm_2.49.2_Linux_x86_64.tar.gz
+          echo '494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15  nfpm.tgz' | sha256sum -c
+          tar xf nfpm.tgz nfpm
+          cd "$GITHUB_WORKSPACE"
+          PATH="$RUNNER_TEMP:$PATH" bash packaging/linux-native.sh
       - name: Package (AppImage and portable tar.gz)
         run: |
           set -euo pipefail
@@ -397,6 +407,9 @@ jobs:
           name: linux
           path: |
             dist/Snagster-linux-x86_64.AppImage
+            dist/Snagster-linux-x86_64.deb
+            dist/Snagster-linux-x86_64.rpm
+            dist/Snagster-linux-x86_64.pkg.tar.zst
             dist/Snagster-linux-x86_64-portable.tar.gz
             dist/Snagster-mcp-linux-x86_64.mcpb
 
@@ -545,8 +558,8 @@ jobs:
         run: |
           cd artifacts
           ls -l
-          # The five downloads and three MCP bundles, and the MSIX once it is signed with a real certificate.
-          n=$(ls | wc -l); test "$n" -eq 8 -o "$n" -eq 9
+          # The eight downloads and three MCP bundles, and the MSIX once it is signed with a real certificate.
+          n=$(ls | wc -l); test "$n" -eq 11 -o "$n" -eq 12
           sha256sum -b -- * > ../SHA256SUMS
           mv ../SHA256SUMS .
           cat SHA256SUMS

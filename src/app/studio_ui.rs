@@ -23,6 +23,35 @@ enum Grab {
     Resize,
 }
 
+// The compositor produces an opaque canvas. Borrow it directly at native size.
+fn preview_image(frame: &RgbaImage, width: u32) -> egui::ColorImage {
+    let (w, h) = frame.dimensions();
+    let small;
+    let img = if w > width.max(320).saturating_mul(5) / 4 {
+        let width = width.max(1);
+        let height = ((h as u64 * width as u64 / w as u64) as u32).max(1);
+        small = {
+            let mut out = RgbaImage::new(width, height);
+            crate::studio::blit_scaled(&mut out, frame, 0, 0, width, height, false);
+            out
+        };
+        &small
+    } else {
+        frame
+    };
+    egui::ColorImage::from_rgba_premultiplied([img.width() as usize, img.height() as usize], img.as_raw())
+}
+
+#[test]
+fn preview_preserves_canvas_and_scales_to_view() {
+    let frame = RgbaImage::from_pixel(1920, 1080, image::Rgba([12, 34, 56, 255]));
+    for (width, size) in [(1920, [1920, 1080]), (960, [960, 540]), (0, [1, 1])] {
+        let img = preview_image(&frame, width);
+        assert_eq!(img.size, size);
+        assert!(img.pixels.iter().all(|p| p.to_array() == [12, 34, 56, 255]));
+    }
+}
+
 pub(crate) struct StudioUi {
     engine: crate::studio::Engine,
     tex: Option<TextureHandle>,
@@ -35,7 +64,7 @@ pub(crate) struct StudioUi {
     rec: Option<Rec>,
     pub last: Option<crate::video::VideoDone>,
     windows: Vec<crate::capture::WindowInfo>,
-    monitors: Vec<MonitorInfo>,
+    previews: work::Jobs<egui::ColorImage>,
     /// The Wayland note on drawing was shown.
     told_preview_only: bool,
     /// The source a stroke on the preview started on (its points go to the desktop).
@@ -57,7 +86,7 @@ impl StudioUi {
             rec: None,
             last: None,
             windows: Vec::new(),
-            monitors: capture::monitors(),
+            previews: work::Jobs::new(),
             told_preview_only: false,
             ink_from: None,
         }
@@ -474,9 +503,8 @@ impl SnagApp {
             }
             let want = self.settings.studio.sound_inputs();
             if st.meters.is_none() || st.meters_for != want {
-                // On the window's thread: never longer than a few frames (the meters only show
-                // levels; a stream of Studio starts its own sound and waits properly).
-                st.meters = Some(crate::audio::Capture::start_inputs_within(&want, std::time::Duration::from_millis(60)));
+                // Meter workers report readiness and errors on later ticks. Recording waits separately.
+                st.meters = Some(crate::audio::Capture::start_inputs_within(&want, Duration::ZERO));
                 st.meters_for = want;
             } else if let Some(m) = &mut st.meters {
                 // A sound that failed after that short wait still gets its note.
@@ -646,7 +674,6 @@ impl SnagApp {
             let c = self.settings.studio.current.min(self.settings.studio.scenes.len().saturating_sub(1));
             let sel = self.x.studio.as_ref().and_then(|s| s.selected);
             let (cw, ch) = (self.settings.studio.width as f32, self.settings.studio.height as f32);
-            let monitors = self.x.studio.as_ref().map(|s| s.monitors.clone()).unwrap_or_default();
             let mut refresh_windows = false;
             let mut picker_open = false;
             let windows_loaded = self.win_cache.loaded();
@@ -690,6 +717,7 @@ impl SnagApp {
                     ui.add_space(6.0);
                     match &mut it.kind {
                         SourceKind::Display { index } => {
+                            let monitors = self.mon_cache.get(Some(ui.ctx()), capture::monitors);
                             egui::ComboBox::from_label(t("Screen")).selected_text(monitors.get(*index).map(|m| m.name.clone()).unwrap_or_else(|| format!("{}", *index + 1))).show_ui(ui, |ui| {
                                 for (i, m) in monitors.iter().enumerate() {
                                     ui.selectable_value(index, i, format!("{}: {} {} × {}", i + 1, m.name, m.width, m.height));
@@ -813,26 +841,19 @@ impl SnagApp {
         let rect = Rect::from_center_size(avail.center(), vec2(cw * scale, ch * scale));
         let Some(st) = &mut self.x.studio else { return };
         let no = st.engine.shared.frame_no.load(Ordering::Relaxed);
-        if no != st.tex_frame
-            && let Some(frame) = st.engine.latest()
-        {
-            st.tex_frame = no;
-            let (w, h) = frame.dimensions();
-            // The preview never needs more pixels than it shows.
-            let max_w = (rect.width() * ui.ctx().pixels_per_point()).ceil() as u32;
-            let img = if w > max_w.max(320) * 5 / 4 {
-                let nh = (h as f32 * max_w as f32 / w as f32) as u32;
-                let mut small = RgbaImage::new(max_w.max(1), nh.max(1));
-                crate::studio::blit_scaled(&mut small, &frame, 0, 0, max_w.max(1), nh.max(1), false);
-                small
-            } else {
-                (*frame).clone()
-            };
-            let ci = egui::ColorImage::from_rgba_unmultiplied([img.width() as usize, img.height() as usize], img.as_raw());
+        // At most one conversion in flight. Skip stale frames when the worker is busy.
+        let idle = st.previews.busy() == 0;
+        for ci in st.previews.finished(1) {
             match &mut st.tex {
                 Some(t) => t.set(ci, egui::TextureOptions::LINEAR),
                 None => st.tex = Some(ui.ctx().load_texture("studio-preview", ci, egui::TextureOptions::LINEAR)),
             }
+        }
+        if idle && no != st.tex_frame && let Some(frame) = st.engine.latest() {
+            st.tex_frame = no;
+            let width = (rect.width() * ui.ctx().pixels_per_point()).ceil() as u32;
+            st.previews.wake(ui.ctx());
+            st.previews.queue(move || preview_image(&frame, width));
         }
         let resp = ui.allocate_rect(rect, Sense::click_and_drag());
         // Draw is on: the preview is paper, not sources to move.

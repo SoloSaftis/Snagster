@@ -66,6 +66,9 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.10.12" date="2026-12-20">
+      <description><p>Live prepares previews in the background. Native packages are available for Debian, Ubuntu, Fedora and Arch Linux.</p></description>
+    </release>
     <release version="0.10.11" date="2026-12-20">
       <description><p>Choose Screenshot, Record or Live from Home. Snagster reopens your last section.</p></description>
     </release>

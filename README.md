@@ -34,6 +34,18 @@ Open **Snagster** from the apps menu and press **Print Screen**. Approve screen 
 
 Flatpak supplies the application libraries and runtime. Your desktop provides graphics drivers, screen sharing and PipeWire. Snagster uses the PipeWire socket for audio, including your default microphone. Check your sound selection before recording or going live.
 
+### Native Linux packages (x86-64)
+
+Choose one installation method. If you already use Flatpak, keep using it to retain your settings. For a native install, download the package below, open a terminal in Downloads and run the matching command. Your package manager installs the required libraries. Use the same command with a newer download to upgrade.
+
+| Distribution | Download | Install from Downloads |
+|---|---|---|
+| Debian 13+ or Ubuntu 24.04+ | [DEB](https://github.com/SoloSaftis/Snagster/releases/latest/download/Snagster-linux-x86_64.deb) | `sudo apt install ./Snagster-linux-x86_64.deb` |
+| Fedora 40+ | [RPM](https://github.com/SoloSaftis/Snagster/releases/latest/download/Snagster-linux-x86_64.rpm) | `sudo dnf install ./Snagster-linux-x86_64.rpm` |
+| Arch Linux or CachyOS | [Arch package](https://github.com/SoloSaftis/Snagster/releases/latest/download/Snagster-linux-x86_64.pkg.tar.zst) | `sudo pacman -U ./Snagster-linux-x86_64.pkg.tar.zst` |
+
+Use an up-to-date desktop with PipeWire, the desktop portal for your session and the GPU driver for your hardware. On older distributions use Flatpak.
+
 ## Find your tools
 
 Choose **Screenshot**, **Record** or **Live** from **Home**. Snagster remembers your last section when you quit. Reopening a section does not start a recording or broadcast.

@@ -587,8 +587,10 @@ impl Engine {
                         }
                     }
                     sh.draw_ms.store(t.elapsed().as_millis() as u64, Ordering::Relaxed);
+                    // Copy outside the lock so preview and encoder readers never wait on a full canvas copy.
+                    let next_frame = Arc::new(canvas.clone());
                     if let Ok(mut f) = sh.frame.lock() {
-                        *f = Some(Arc::new(canvas.clone()));
+                        *f = Some(next_frame);
                     }
                     sh.frame_no.fetch_add(1, Ordering::Relaxed);
                     if let Some(c) = &ctx {
