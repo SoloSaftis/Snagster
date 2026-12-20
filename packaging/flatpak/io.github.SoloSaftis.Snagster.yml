@@ -22,6 +22,8 @@ finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --share=ipc
+  # Native PipeWire audio for system, microphone and per-program capture.
+  - --filesystem=xdg-run/pipewire-0
   # OpenGL drawing and graphics-chip video encoding (VA-API).
   - --device=dri
   # Live streaming (RTMP/RTMPS) and the optional MCP server on 127.0.0.1.

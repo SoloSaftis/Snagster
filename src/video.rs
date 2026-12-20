@@ -189,7 +189,6 @@ impl VideoDone {
 }
 
 /// The note for Studio sound inputs that couldn't start ("" when all did).
-#[cfg(windows)]
 fn studio_sound_note(notes: &[String]) -> String {
     if notes.is_empty() { String::new() } else { format!("Some sound was left out: {}", notes.join("; ")) }
 }
@@ -3131,10 +3130,6 @@ mod soft {
         done.width = w;
         done.height = h;
         done.capture = "screen grab";
-        if opts.audio != crate::audio::AudioSource::None {
-            // Sound recording is Windows-only so far; say so instead of leaving it out quietly.
-            done.note = super::sound_or_note::<()>(Err("sound recording isn't available on this system yet".into())).1;
-        }
         done.result = encode(opts, (x, y, w, h), stop, pause, done);
     }
 
@@ -3170,6 +3165,27 @@ mod soft {
         let mut grab = if opts.frames.is_none() { Some(super::open_grab((x, y, w, h), opts.cursor)?) } else { None };
         // The clock starts once the screen is there: on Wayland opening it waits for the person
         // in the desktop's "Share screen" dialog, and that wait isn't part of the video.
+        // Open devices only after the desktop share prompt. A Studio scene
+        // with no inputs deliberately records silence.
+        let capture = if let Some(inputs) = &opts.sound {
+            let c = crate::audio::Capture::start_inputs(inputs);
+            let note = studio_sound_note(c.notes());
+            if !note.is_empty() {
+                done.note = format!("{} {note}", done.note).trim().to_string();
+            }
+            Some(c).filter(|c| !c.is_silent())
+        } else {
+            let (c, note) = sound_or_note(crate::audio::Capture::start(opts.audio, &opts.mic));
+            done.note = format!("{} {note}", done.note).trim().to_string();
+            c.filter(|c| !c.is_silent())
+        };
+        let mut sound = capture.and_then(|c| {
+            let (encoder, note) = sound_or_note(crate::encode::open_audio(128_000));
+            done.note = format!("{} {note}", done.note).trim().to_string();
+            encoder.map(|enc| (c, enc))
+        });
+        mux.sound = sound.is_some();
+        let mut samples = 0u64;
         let mut clock = Clock::new(fps);
         super::live_here();
         if let Some(g) = &grab {
@@ -3185,6 +3201,9 @@ mod soft {
             if !first && clock.hold(pause) {
                 while pause.load(Ordering::Relaxed) && !stop.load(Ordering::Relaxed) {
                     std::thread::sleep(Duration::from_millis(30));
+                }
+                if let Some((c, _)) = &sound {
+                    c.discard();
                 }
                 continue;
             }
@@ -3213,6 +3232,19 @@ mod soft {
                     mux.frame(&p, d)?;
                 }
             }
+            if let Some((c, encoder)) = &mut sound {
+                if first {
+                    c.discard();
+                }
+                // Follow the video clock even when an overloaded encoder skips
+                // frames. Bound each allocation after a long desktop stall.
+                let due = t as u64 * 48_000 / 10_000_000;
+                while samples < due {
+                    let count = (due - samples).min(4800);
+                    mux.audio(encoder.encode(&c.take(count as usize), (samples * 1_000_000 / 48_000) as i64)?)?;
+                    samples += count;
+                }
+            }
             done.wrote();
             if first {
                 first = false;
@@ -3229,6 +3261,9 @@ mod soft {
         if let Some((p, d)) = spacer.last() {
             mux.frame(&p, d)?;
         }
+        if let Some((_, encoder)) = &mut sound {
+            mux.audio(encoder.finish()?)?;
+        }
         mux.finish()?;
         done.seconds = clock.recorded.as_secs_f32();
         Ok(())
@@ -3243,11 +3278,36 @@ mod soft {
         height: u32,
         sps: Vec<u8>,
         pps: Vec<u8>,
+        sound: bool,
+        pending: Vec<crate::encode::AudioPacket>,
+        audio_at: u64,
     }
 
     impl<W: std::io::Write + std::io::Seek> Mux<W> {
         pub(super) fn new(w: W, width: u32, height: u32) -> Result<Self, String> {
-            Ok(Mux { w: Some(w), mp4: None, width, height, sps: Vec::new(), pps: Vec::new() })
+            Ok(Mux { w: Some(w), mp4: None, width, height, sps: Vec::new(), pps: Vec::new(), sound: false, pending: Vec::new(), audio_at: 0 })
+        }
+
+        fn audio(&mut self, packets: Vec<crate::encode::AudioPacket>) -> Result<(), String> {
+            self.pending.extend(packets);
+            let Some(m) = self.mp4.as_mut() else {
+                if self.pending.len() > 240 {
+                    return Err("video encoder did not produce a keyframe".into());
+                }
+                return Ok(());
+            };
+            for packet in self.pending.drain(..) {
+                let sample = mp4::Mp4Sample {
+                    start_time: self.audio_at,
+                    duration: crate::encode::AAC_FRAME,
+                    rendering_offset: 0,
+                    is_sync: true,
+                    bytes: packet.data.into(),
+                };
+                m.write_sample(2, &sample).map_err(|e| e.to_string())?;
+                self.audio_at += crate::encode::AAC_FRAME as u64;
+            }
+            Ok(())
         }
 
         /// One frame lasting `d` (100 ns units).
@@ -3288,6 +3348,14 @@ mod soft {
                     }),
                 })
                 .map_err(|e| e.to_string())?;
+                if self.sound {
+                    m.add_track(&mp4::TrackConfig {
+                        track_type: mp4::TrackType::Audio,
+                        timescale: 48_000,
+                        language: "und".into(),
+                        media_conf: mp4::MediaConfig::AacConfig(mp4::AacConfig::default()),
+                    }).map_err(|e| e.to_string())?;
+                }
                 self.mp4 = Some(m);
             }
             if data.is_empty() {
@@ -4357,9 +4425,12 @@ mod tests {
         let mut e = crate::encode::open_video(&c).unwrap();
         let path = std::env::temp_dir().join(format!("snagster-mux-test-{}.mp4", std::process::id()));
         let mut mux = soft::Mux::new(std::io::BufWriter::new(std::fs::File::create(&path).unwrap()), 128, 96).unwrap();
+        mux.sound = true;
+        let mut audio = crate::encode::open_audio(128_000).unwrap();
         let mut s = Spacer::new(30);
         let mut img = vec![0u8; c.rgba_len()];
         for i in 0..45 {
+            mux.audio(audio.encode(&[0; 3200], i as i64 * 33_333).unwrap()).unwrap();
             crate::encode::test_picture(&mut img, 128, 96, i);
             for p in e.encode(&img, i as i64 * 33_333, false).unwrap().into_iter().chain(if i == 44 { e.finish().unwrap() } else { vec![] }) {
                 if let Some((p, d)) = s.push(p) {
@@ -4369,9 +4440,11 @@ mod tests {
         }
         let (p, d) = s.last().unwrap();
         mux.frame(&p, d).unwrap();
+        mux.audio(audio.finish().unwrap()).unwrap();
         mux.finish().unwrap();
         let pr = probe(&path).unwrap();
         let _ = std::fs::remove_file(&path);
+        assert!(pr.audio);
         assert_eq!((pr.width, pr.height, pr.frames), (128, 96, 45));
         assert!((pr.seconds - 1.5).abs() < 0.05, "{} s", pr.seconds);
     }

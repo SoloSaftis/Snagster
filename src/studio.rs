@@ -650,7 +650,7 @@ pub fn record_headless(settings: &StudioSettings, scene: Option<usize>, seconds:
     if let Some(i) = scene {
         s.current = i;
     }
-    if opts.audio != crate::audio::AudioSource::None {
+    if opts.sound.is_some() {
         s.apply_mix();
     }
     let scene = s.scene().cloned().unwrap_or_else(|| StudioSettings::default().scenes[0].clone());

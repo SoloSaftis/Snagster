@@ -10,7 +10,7 @@
 //!
 //! Windows: WASAPI in shared mode (loopback for the computer sound), Windows converting each
 //! device's format to 48 kHz stereo 16-bit. Sound files (WAV, `wav.rs`) play on every system.
-//! Computer sound and microphones are Windows-only so far.
+//! Linux uses PipeWire for speaker monitors and microphone capture.
 
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -173,7 +173,7 @@ impl AudioSource {
 
     /// Whether this computer's Snagster can capture the computer sound and microphones.
     pub fn supported() -> bool {
-        cfg!(windows)
+        cfg!(any(windows, target_os = "linux"))
     }
 }
 
@@ -419,7 +419,6 @@ impl Capture {
     }
 
     /// Drop what has been captured so far (after a pause).
-    #[cfg(any(windows, test))]
     pub fn discard(&self) {
         for l in &self.lanes {
             if let Ok(mut q) = l.feed.queue.lock() {
@@ -561,7 +560,19 @@ fn spawn_device(mic: Option<String>, feed: Arc<Feed>, stop: Arc<AtomicBool>) -> 
         .map_err(|e| e.to_string())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn spawn_device(mic: Option<String>, feed: Arc<Feed>, stop: Arc<AtomicBool>) -> Result<std::thread::JoinHandle<()>, String> {
+    std::thread::Builder::new()
+        .name("snagster-pipewire".into())
+        .spawn(move || {
+            if let Err(e) = programs_linux::device(mic.as_deref(), feed.clone(), stop) {
+                feed.fail(e);
+            }
+        })
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn spawn_device(_mic: Option<String>, _feed: Arc<Feed>, _stop: Arc<AtomicBool>) -> Result<std::thread::JoinHandle<()>, String> {
     Err("Recording sound isn't available on this system yet.".into())
 }
@@ -917,10 +928,10 @@ mod tests {
 
     #[test]
     fn sound_is_recorded_only_where_it_is_supported() {
-        assert_eq!(AudioSource::supported(), cfg!(windows));
+        assert_eq!(AudioSource::supported(), cfg!(any(windows, target_os = "linux")));
     }
 
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     #[test]
     fn off_windows_sound_is_refused_plainly() {
         for s in [AudioSource::System, AudioSource::Microphone, AudioSource::Both] {

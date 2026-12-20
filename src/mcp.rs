@@ -630,7 +630,7 @@ fn base_tools() -> Vec<Tool> {
                     "quality": n("1 small file, 2 good, 3 high, 4 best; default: the setting."),
                     "hardware": b("Use the graphics chip's encoder (default: the setting)."),
                     "cursor": b("Draw the mouse pointer (default: the setting)."),
-                    "audio": {"type": "string", "enum": ["none", "system", "microphone", "both"], "description": "Sound to record (Windows, MP4 only); default: the setting."},
+                    "audio": {"type": "string", "enum": ["none", "system", "microphone", "both"], "description": "Sound to record (Windows and Linux, MP4 only); default: the setting."},
                     "microphone": s("Microphone id from list_audio_devices (default: the setting, or the computer's default)."),
                     "monitor_id": n("Record this monitor (from list_monitors)."),
                     "path": s("Where to save it; default a new file in the recordings folder (the video_folder setting).")

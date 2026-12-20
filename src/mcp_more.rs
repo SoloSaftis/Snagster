@@ -188,7 +188,7 @@ pub(super) fn tools() -> Vec<Tool> {
                     "scene": scene(),
                     "fps": n("1-120, default Studio's setting."),
                     "format": {"type": "string", "enum": studio_formats, "description": "Default: the setting (MP4 when it is GIF)."},
-                    "audio": {"type": "string", "enum": ["none", "system", "microphone", "both"], "description": "Default: the setting (sound is recorded on Windows only)."},
+                    "audio": {"type": "string", "enum": ["none", "system", "microphone", "both"], "description": "Default: the Studio scene mix. Set none for silent video."},
                     "microphone": s("Microphone id from list_audio_devices (default: the setting)."),
                     "path": s("Where to save it; default a new file in the recordings folder (the video_folder setting).")
                 }),
@@ -216,7 +216,7 @@ pub(super) fn tools() -> Vec<Tool> {
                     "fps": n("Frames per second (the service's limit applies)."),
                     "bitrate": n("Video bitrate in kbit/s (0: recommended; the service's limit applies)."),
                     "max_height": n("The tallest picture sent, e.g. 720 (0: the source's size)."),
-                    "audio": {"type": "string", "enum": ["none", "system", "microphone", "both"], "description": "Sound to stream (Windows); default: the setting."},
+                    "audio": {"type": "string", "enum": ["none", "system", "microphone", "both"], "description": "Sound to stream (Windows and Linux); default: the setting."},
                     "record_copy": b("Also save what is streamed as an FLV file in the recordings folder."),
                     "hevc": b("Send HEVC (H.265) where the service takes it (YouTube and custom servers, over Enhanced RTMP); others get H.264. Default: the setting."),
                     "hardware": b("Encode on the graphics chip (Intel, AMD or NVIDIA). Default: the setting."),
@@ -1123,9 +1123,15 @@ impl Workspace {
                 // A one-picture guide shrinks each step to the page as it is read (as the page
                 // would), and no guide holds more pictures than fit in memory at once.
                 let one_picture = path.extension().is_some_and(|e| ["png", "jpg", "jpeg"].iter().any(|x| e.eq_ignore_ascii_case(x)));
+                // A guide written over one of its steps destroys the original and
+                // repeated exports can grow the same picture on every invocation.
+                let destination = path.canonicalize().ok();
                 let mut held = 0u64;
                 for (i, s) in list.iter().enumerate() {
                     let p = s.get("path").and_then(Value::as_str).ok_or("each step needs a path")?;
+                    if destination.as_ref().is_some_and(|out| Path::new(p).canonicalize().as_ref().ok() == Some(out)) {
+                        return Err("save the guide to a different file from its steps".into());
+                    }
                     let mut img = export::open_picture(Path::new(p))?;
                     if one_picture {
                         img = effects::fit_guide_width(img, export::GUIDE_WIDTH);
@@ -1449,6 +1455,8 @@ impl Workspace {
                     opts.fps = f.clamp(1.0, 120.0) as u32;
                 }
                 if let Some(x) = str_arg(a, "audio") {
+                    // Explicit audio replaces the scene mixer, including "none".
+                    opts.sound = None;
                     opts.audio = crate::audio::AudioSource::parse(x).ok_or("audio is none, system, microphone or both")?;
                 }
                 if let Some(m) = str_arg(a, "microphone") {
@@ -1829,6 +1837,10 @@ mod tests {
         assert_eq!(ws.call("make_guide", &json!({"path": dir.join("g.pdf")})).unwrap_err(), "give steps (or include_current)");
         assert!(ws.call("make_guide", &json!({"path": dir.join("g.pdf"), "include_current": true})).unwrap_err().contains("no current picture"));
         assert_eq!(ws.call("make_guide", &json!({"path": dir.join("g.pdf"), "steps": [{"caption": "x"}]})).unwrap_err(), "\"steps[0]\" needs \"path\".");
+        let original = std::fs::read(&a).unwrap();
+        let e = ws.call("make_guide", &json!({"path": dir.join("./a.png"), "steps": [{"path": a}]})).unwrap_err();
+        assert!(e.contains("different file"), "{e}");
+        assert_eq!(std::fs::read(&a).unwrap(), original);
         let e = ws.call("make_guide", &json!({"path": dir.join("g.txt"), "steps": [{"path": a}]})).unwrap_err();
         assert!(e.contains(".pdf, .html"), "{e}");
         let html = dir.join("sub").join("g.html");
