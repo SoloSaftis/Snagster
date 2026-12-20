@@ -10,7 +10,7 @@ Windows · Mac · Linux · 86 languages · works offline · written in Rust · f
 
 [**⬇️ Windows**](https://github.com/SoloSaftis/Snagster/releases/latest/download/Snagster-windows-x64-portable.zip) ([Microsoft Store](https://apps.microsoft.com/detail/9MVZGNTS547Z)) &nbsp;·&nbsp;
 [**⬇️ Mac**](https://github.com/SoloSaftis/Snagster/releases/latest/download/Snagster-macos-arm64.zip) &nbsp;·&nbsp;
-[**⬇️ Linux**](https://github.com/SoloSaftis/Snagster/releases/latest/download/Snagster-linux-x86_64.flatpak) ([Install instructions](#install-on-linux-x86-64))
+[**⬇️ Linux — Debian / Ubuntu · Fedora · Arch**](#install-on-linux-x86-64)
 
 <a href="https://buymeacoffee.com/solosaftis"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="50"></a>
 
@@ -21,6 +21,22 @@ If Snagster saves you time, a small tip is a nice thank-you: buy me a coffee. Sn
 </div>
 
 ## Install on Linux (x86-64)
+
+### Native Linux packages (x86-64)
+
+Download the package below, open a terminal in Downloads and run the matching command. Your package manager installs the required libraries. Use the same command with a newer download to upgrade.
+
+| Distribution | Download | Install from Downloads |
+|---|---|---|
+| Debian 13+ or Ubuntu 24.04+ | [DEB](https://github.com/SoloSaftis/Snagster/releases/latest/download/Snagster-linux-x86_64.deb) | `sudo apt install ./Snagster-linux-x86_64.deb` |
+| Fedora 40+ | [RPM](https://github.com/SoloSaftis/Snagster/releases/latest/download/Snagster-linux-x86_64.rpm) | `sudo dnf install ./Snagster-linux-x86_64.rpm` |
+| Arch Linux or CachyOS | [Arch package](https://github.com/SoloSaftis/Snagster/releases/latest/download/Snagster-linux-x86_64.pkg.tar.zst) | `sudo pacman -U ./Snagster-linux-x86_64.pkg.tar.zst` |
+
+Use an up-to-date desktop with PipeWire, the desktop portal for your session and the GPU driver for your hardware. Flatpak is optional for older or immutable systems. Native and Flatpak installs use separate settings folders.
+
+Open **Snagster** from your apps menu. Approve screen sharing when prompted, then make a short test recording.
+
+### Optional Flatpak
 
 1. [Set up Flatpak](https://flatpak.org/setup/) if your desktop does not already include it.
 2. [Download Snagster](https://github.com/SoloSaftis/Snagster/releases/latest/download/Snagster-linux-x86_64.flatpak) to Downloads.
@@ -33,18 +49,6 @@ flatpak install --user "$HOME/Downloads/Snagster-linux-x86_64.flatpak"
 Open **Snagster** from the apps menu and press **Print Screen**. Approve screen sharing when your desktop asks. Use **Record** for a short test and play it back before streaming.
 
 Flatpak supplies the application libraries and runtime. Your desktop provides graphics drivers, screen sharing and PipeWire. Snagster uses the PipeWire socket for audio, including your default microphone. Check your sound selection before recording or going live.
-
-### Native Linux packages (x86-64)
-
-Choose one installation method. If you already use Flatpak, keep using it to retain your settings. For a native install, download the package below, open a terminal in Downloads and run the matching command. Your package manager installs the required libraries. Use the same command with a newer download to upgrade.
-
-| Distribution | Download | Install from Downloads |
-|---|---|---|
-| Debian 13+ or Ubuntu 24.04+ | [DEB](https://github.com/SoloSaftis/Snagster/releases/latest/download/Snagster-linux-x86_64.deb) | `sudo apt install ./Snagster-linux-x86_64.deb` |
-| Fedora 40+ | [RPM](https://github.com/SoloSaftis/Snagster/releases/latest/download/Snagster-linux-x86_64.rpm) | `sudo dnf install ./Snagster-linux-x86_64.rpm` |
-| Arch Linux or CachyOS | [Arch package](https://github.com/SoloSaftis/Snagster/releases/latest/download/Snagster-linux-x86_64.pkg.tar.zst) | `sudo pacman -U ./Snagster-linux-x86_64.pkg.tar.zst` |
-
-Use an up-to-date desktop with PipeWire, the desktop portal for your session and the GPU driver for your hardware. On older distributions use Flatpak.
 
 ## Find your tools
 
@@ -107,7 +111,8 @@ when you start a live stream).
 | **Windows** 10 or 11 | [⬇️ Download for Windows](https://github.com/SoloSaftis/Snagster/releases/latest/download/Snagster-windows-x64-portable.zip) | Open the folder and double-click **Snagster** |
 | **Windows**, from the Microsoft Store | [Get it from the Microsoft Store](https://apps.microsoft.com/detail/9MVZGNTS547Z) | Click **Get**. It installs like any Store app, with no security warning, and the Store keeps it up to date (also where work laptops allow only Store apps) |
 | **Mac** with Apple chip (M1 or newer) | [⬇️ Download for Mac](https://github.com/SoloSaftis/Snagster/releases/latest/download/Snagster-macos-arm64.zip) | Open it and drag **Snagster** to Applications. Then allow it under System Settings → Privacy & Security → **Screen Recording** |
-| **Linux** | [⬇️ Download for Linux](https://github.com/SoloSaftis/Snagster/releases/latest/download/Snagster-linux-x86_64.AppImage) | Right-click → Properties → allow running as a program, then double-click it ([folder version](https://github.com/SoloSaftis/Snagster/releases/latest/download/Snagster-linux-x86_64-portable.tar.gz)) |
+| **Linux** | [DEB, RPM and Arch packages](#install-on-linux-x86-64) | Choose your distribution above |
+| **Linux, portable** | [⬇️ Download for Linux](https://github.com/SoloSaftis/Snagster/releases/latest/download/Snagster-linux-x86_64.AppImage) | Right-click → Properties → allow running as a program, then double-click it ([folder version](https://github.com/SoloSaftis/Snagster/releases/latest/download/Snagster-linux-x86_64-portable.tar.gz)) |
 | **Linux, sandboxed** (Flatpak) | [⬇️ Download the Flatpak](https://github.com/SoloSaftis/Snagster/releases/latest/download/Snagster-linux-x86_64.flatpak) | Run `flatpak install --user Snagster-linux-x86_64.flatpak`, then start Snagster from your apps menu |
 
 <details>
