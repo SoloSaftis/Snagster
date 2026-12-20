@@ -243,6 +243,62 @@ fn link(core: &pw::core::CoreRc, id: u32, serial: &str, gather: Rc<RefCell<Gathe
     Ok((id, listener, stream))
 }
 
+/// Record the default sink monitor or a microphone. PipeWire selects the
+/// current default when no target is specified. Never use a mic as loopback.
+pub fn device(mic: Option<&str>, feed: Arc<Feed>, stop: Arc<AtomicBool>) -> Result<(), String> {
+    use pw::spa::pod::Pod;
+    pw::init();
+    let main_loop = pw::main_loop::MainLoopRc::new(None).map_err(|e| e.to_string())?;
+    let context = pw::context::ContextRc::new(&main_loop, None).map_err(|e| e.to_string())?;
+    let core = context.connect_rc(None).map_err(|e| e.to_string())?;
+    let mut props = pw::properties::properties! {
+        *pw::keys::MEDIA_TYPE => "Audio",
+        *pw::keys::MEDIA_CATEGORY => "Capture",
+        *pw::keys::MEDIA_ROLE => "Production",
+        *pw::keys::APP_NAME => "Snagster",
+    };
+    match mic {
+        None => props.insert("stream.capture.sink", "true"),
+        Some("") => (),
+        Some(id) => {
+            props.insert("target.object", id);
+            props.insert("node.dont-fallback", "true");
+        }
+    }
+    let stream = pw::stream::StreamRc::new(core, "Snagster audio", props).map_err(|e| e.to_string())?;
+    let mut buf = Vec::new();
+    let input = feed.clone();
+    let _listener = stream.add_local_listener_with_user_data(())
+        .process(move |stream, _| {
+            let Some(mut b) = stream.dequeue_buffer() else { return };
+            let Some(d) = b.datas_mut().first_mut() else { return };
+            let (offset, size) = (d.chunk().offset() as usize, d.chunk().size() as usize);
+            let Some(bytes) = d.data().and_then(|data| data.get(offset..offset.saturating_add(size))) else { return };
+            buf.clear();
+            buf.extend(bytes.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])));
+            input.push(&buf[..buf.len() / 2 * 2]);
+            input.settle();
+        })
+        .register().map_err(|e| e.to_string())?;
+    let bytes = format_param()?;
+    let mut params = [Pod::from_bytes(&bytes).ok_or("invalid sound format")?];
+    stream.connect(pw::spa::utils::Direction::Input, None, pw::stream::StreamFlags::AUTOCONNECT | pw::stream::StreamFlags::MAP_BUFFERS, &mut params)
+        .map_err(|e| e.to_string())?;
+    let start = Instant::now();
+    let ml = main_loop.clone();
+    let timer = main_loop.loop_().add_timer(move |_| {
+        if !feed.settled() && start.elapsed() > super::START_WAIT / 2 {
+            feed.fail("PipeWire did not start the selected audio source".into());
+            ml.quit();
+        } else if stop.load(Ordering::Relaxed) {
+            ml.quit();
+        }
+    });
+    timer.update_timer(Some(Duration::from_millis(10)), Some(Duration::from_millis(10))).into_result().map_err(|e| e.to_string())?;
+    main_loop.run();
+    Ok(())
+}
+
 pub fn run(name: &str, feed: &Arc<Feed>, stop: &Arc<AtomicBool>) -> Result<(), String> {
     pw::init();
     let main_loop = pw::main_loop::MainLoopRc::new(None).map_err(|e| e.to_string())?;

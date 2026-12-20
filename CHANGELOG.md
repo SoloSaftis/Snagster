@@ -2,7 +2,11 @@
 
 What changed for people using Snagster, per version.
 
-## Not released yet
+## 0.10.10 – 2026-12-20
+
+- Fixed unreadable hardware-encoded videos on AMD Linux systems where the VA-API driver left H.264 slice headers empty.
+- Linux can record computer sound and the default microphone with PipeWire. MP4 files carry stereo AAC audio. Studio uses the scene mixer unless a recording request explicitly chooses another audio source. Streaming requests with an explicit audio selection also override the Studio mix, including when silence is requested.
+- Saving a guide over one of its input images now stops with a clear message, protecting the original and preventing repeated enlargement.
 
 - **Live ink over the screen on macOS and Linux (X11)**: Studio > Ink > Draw now draws over every
   screen on a Mac and on an X11 desktop with a compositor (GNOME, Plasma, Xfce with compositing

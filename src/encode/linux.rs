@@ -817,6 +817,28 @@ impl VaEncoder {
     }
 }
 
+/// Some radeonsi versions leave the NAL header byte of the one requested
+/// slice at zero. Type zero is reserved. Restore the reference slice header
+/// before the same access unit goes to MP4, replay or RTMP. Never change an
+/// existing slice header, parameter set, delimiter or escaped payload.
+fn restore_slice_header(data: &mut [u8], idr: bool) {
+    let mut missing = None;
+    for (i, bytes) in data.windows(5).enumerate() {
+        if !bytes.starts_with(&[0, 0, 1]) {
+            continue;
+        }
+        match bytes[3] & 31 {
+            1..=5 => return,
+            // first_mb_in_slice = 0 has a leading one bit.
+            0 if bytes[3] == 0 && bytes[4] >= 128 => missing = Some(i + 3),
+            _ => (),
+        }
+    }
+    if let Some(i) = missing {
+        data[i] = if idr { 0x65 } else { 0x41 };
+    }
+}
+
 impl VideoEncoder for VaEncoder {
     fn encode(&mut self, rgba: &[u8], pts_us: i64, force_keyframe: bool) -> Result<Vec<VideoPacket>, String> {
         self.upload(rgba)?;
@@ -825,6 +847,7 @@ impl VideoEncoder for VaEncoder {
         if data.is_empty() {
             return Ok(Vec::new());
         }
+        restore_slice_header(&mut data, idr);
         if idr && sps_pps(&data).is_none() {
             // The driver wrote no parameter sets: put Snagster's in front.
             let mut d = self.sps.clone();
@@ -867,6 +890,19 @@ impl Drop for VaEncoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restores_only_missing_va_slice_headers() {
+        let mut key = [0, 0, 0, 1, 0x67, 0x64, 0, 0, 1, 0, 0x88, 0x80];
+        restore_slice_header(&mut key, true);
+        assert_eq!(key[9], 0x65);
+        assert_eq!(key[4], 0x67);
+        let mut delta = [0, 0, 0, 1, 0, 0x9a, 0, 0, 3, 1, 0, 0xff];
+        restore_slice_header(&mut delta, false);
+        assert_eq!(delta, [0, 0, 0, 1, 0x41, 0x9a, 0, 0, 3, 1, 0, 0xff]);
+        restore_slice_header(&mut delta, true);
+        assert_eq!(delta[4], 0x41);
+    }
 
     #[test]
     fn each_graphics_chip_has_its_own_name() {
