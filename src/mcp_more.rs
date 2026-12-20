@@ -216,7 +216,7 @@ pub(super) fn tools() -> Vec<Tool> {
                     "fps": n("Frames per second (the service's limit applies)."),
                     "bitrate": n("Video bitrate in kbit/s (0: recommended; the service's limit applies)."),
                     "max_height": n("The tallest picture sent, e.g. 720 (0: the source's size)."),
-                    "audio": {"type": "string", "enum": ["none", "system", "microphone", "both"], "description": "Sound to stream (Windows and Linux); default: the setting."},
+                    "audio": {"type": "string", "enum": ["none", "system", "microphone", "both"], "description": "Sound to stream (Windows and Linux). Overrides the Studio mix when supplied. Choose none for a silent track."},
                     "record_copy": b("Also save what is streamed as an FLV file in the recordings folder."),
                     "hevc": b("Send HEVC (H.265) where the service takes it (YouTube and custom servers, over Enhanced RTMP); others get H.264. Default: the setting."),
                     "hardware": b("Encode on the graphics chip (Intel, AMD or NVIDIA). Default: the setting."),
@@ -593,6 +593,7 @@ impl Workspace {
         };
         let saved_key = |id: u32| crate::stream::keystore::load_for(id).unwrap_or_default();
         let mut o = LiveOptions::from_settings(&s, &key, saved_key);
+        apply_stream_audio_override(&mut o, a);
         if let Some(list) = a.get("also") {
             o.also = also_arg(list, &s.stream.also, &saved_key)?;
         }
@@ -653,6 +654,14 @@ impl Workspace {
         }
         self.structured = Some(v);
         Ok(vec![text(mask_keys(&line))])
+    }
+}
+
+/// Explicit audio controls the whole stream. Without this, Studio would
+/// still capture its scene sources even when the caller requested silence.
+fn apply_stream_audio_override(o: &mut crate::stream::live::LiveOptions, a: &Value) {
+    if str_arg(a, "audio").is_some() {
+        o.sound = None;
     }
 }
 
@@ -1633,6 +1642,19 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explicit_silence_overrides_studio_inputs() {
+        let mut s = crate::settings::Settings::default();
+        let args = json!({"source": "studio", "audio": "none"});
+        stream_args(&mut s, &args).unwrap();
+        let mut o = crate::stream::live::LiveOptions::from_settings(&s, "", |_| String::new());
+        apply_stream_audio_override(&mut o, &json!({}));
+        assert!(o.sound.is_some());
+        apply_stream_audio_override(&mut o, &args);
+        assert!(o.sound.is_none());
+        assert_eq!(o.audio, crate::audio::AudioSource::None);
+    }
 
     #[test]
     fn stream_start_takes_every_streaming_option() {
