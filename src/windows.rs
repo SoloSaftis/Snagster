@@ -833,7 +833,7 @@ impl SnagApp {
                         ui.checkbox(&mut s.redact_ips, crate::i18n::t("IP addresses"));
                         ui.checkbox(&mut s.redact_urls, crate::i18n::t("Web addresses"));
                         ui.add(egui::Slider::new(&mut s.blur_block, 4..=48).suffix(" px").text("Blur block size"));
-                        ui.label(RichText::new(crate::i18n::t("It uses the text recognition built into Windows; check the result before sharing.")).color(pal().dim));
+                        ui.label(RichText::new(if cfg!(target_os = "linux") { "Tesseract reads text locally. Check the result before sharing." } else { crate::i18n::t("It uses the text recognition built into Windows; check the result before sharing.") }).color(pal().dim));
                     }
                     SettingsTab::Hotkeys => self.hotkeys_tab(ui),
                     SettingsTab::Presets => {

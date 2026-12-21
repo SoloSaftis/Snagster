@@ -18,6 +18,7 @@ sdk-extensions:
 command: snagster
 
 finish-args:
+  - --env=TESSDATA_PREFIX=/app/share/tessdata
   # The window: Wayland first, X11 where there is no Wayland.
   - --socket=wayland
   - --socket=fallback-x11
@@ -43,6 +44,36 @@ build-options:
     LIBCLANG_PATH: /usr/lib/sdk/llvm23/lib
 
 modules:
+  - name: leptonica
+    config-opts: [--disable-static, --disable-programs]
+    sources:
+      - type: archive
+        url: https://github.com/DanBloomberg/leptonica/releases/download/1.85.0/leptonica-1.85.0.tar.gz
+        sha256: 3745ae3bf271a6801a2292eead83ac926e3a9bc1bf622e9cd4dd0f3786e17205
+  - name: tesseract
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DBUILD_TRAINING_TOOLS=OFF
+      - -DDISABLE_CURL=ON
+      - -DDISABLE_ARCHIVE=ON
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DCMAKE_INSTALL_LIBDIR=lib
+    sources:
+      - type: archive
+        url: https://codeload.github.com/tesseract-ocr/tesseract/tar.gz/refs/tags/5.5.1
+        dest-filename: tesseract-5.5.1.tar.gz
+        sha256: a7a3f2a7420cb6a6a94d80c24163e183cf1d2f1bed2df3bbc397c81808a57237
+  - name: text-languages
+    buildsystem: simple
+    build-commands:
+      - install -Dm644 eng.traineddata nor.traineddata -t /app/share/tessdata
+    sources:
+      - type: file
+        url: https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/eng.traineddata
+        sha256: 7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2
+      - type: file
+        url: https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/nor.traineddata
+        sha256: 0451eb4f8049ae78196806bf878a389a2f40f1386fe038568cf4441226ba6ef2
   - name: snagster
     buildsystem: simple
     build-commands:

@@ -1,10 +1,17 @@
-//! Reading text in pictures with the OCR engine built into Windows, and the features built
+//! Reading text locally with Windows OCR or Linux Tesseract, and the features built
 //! on it: grab text, smart redact, simplify.
 
 #[cfg(any(windows, test))]
 use eframe::egui::pos2;
 use eframe::egui::{Rect, vec2};
 use image::RgbaImage;
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub fn recognize(img: &RgbaImage) -> Result<Vec<Line>, String> {
+    linux::recognize(img)
+}
 
 pub struct Word {
     pub text: String,
@@ -77,9 +84,9 @@ pub fn recognize(img: &RgbaImage) -> Result<Vec<Line>, String> {
     Ok(lines)
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn recognize(_img: &RgbaImage) -> Result<Vec<Line>, String> {
-    Err("Text recognition uses the engine built into Windows.".into())
+    Err("Text recognition is available on Windows and Linux.".into())
 }
 
 /// All the text, line by line.
@@ -304,7 +311,7 @@ mod tests {
         assert_eq!(plain_text(&[]), "");
     }
 
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     #[test]
     fn recognition_says_it_needs_windows() {
         let err = recognize(&RgbaImage::new(4, 4)).err().unwrap();

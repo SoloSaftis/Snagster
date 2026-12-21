@@ -29,7 +29,7 @@ run_preset, paste_from_clipboard, combine_images or open_image make the current 
 cut-out shape, and like the window they add the mouse pointer and keep a copy in the library when the settings say so). \
 Then add_mark / update_mark / remove_mark (arrows, boxes, text, callouts, steps, pen, pictures...), blur_area, crop, \
 resize, trim, set_canvas, apply_effect, undo and redo; view_picture shows it; save, quick_save, copy_to_clipboard, \
-library_add or open_in_snagster keep it. Text recognition (Windows only): read_text, read_screen_text, smart_redact, \
+library_add or open_in_snagster keep it. Text recognition (Windows or Linux with Tesseract): read_text, read_screen_text, smart_redact, \
 simplify. Recording: record_video (MP4 with H.264 everywhere; HEVC and WMV on Windows; 1-120 frames per second; sound \
 on Windows), record_gif, and Studio scenes (studio_scenes, studio_add_scene, studio_add_source, studio_update_source, \
 studio_record). Guides: make_guide (PDF, web page, Word or one tall picture). Library: library_search, library_tag, \
@@ -586,10 +586,10 @@ fn base_tools() -> Vec<Tool> {
             schema: obj(json!({"effect": {"type": "string", "enum": effect_values(), "description": "The effect, by name (e.g. DropShadow) or by its label in the Effects menu."}}), &["effect"]),
             edits: true,
         },
-        Tool { name: "read_text", description: "Read the text in the current picture (Windows only: Windows text recognition): all of it, and every line with its box in picture pixels. For text on the screen without capturing use read_screen_text.", schema: obj(json!({}), &[]), edits: false },
+        Tool { name: "read_text", description: "Read the text in the current picture (Windows or Linux with Tesseract): all of it, and every line with its box in picture pixels. For text on the screen without capturing use read_screen_text.", schema: obj(json!({}), &[]), edits: false },
         Tool {
             name: "smart_redact",
-            description: "Find private details in the current picture and pixelate them (Windows only: uses Windows text recognition): emails, phone numbers, card numbers, street addresses, IP addresses and web addresses. Default: the kinds chosen in Snagster's settings (web addresses are off unless switched on).",
+            description: "Find private details in the current picture and pixelate them (Windows or Linux with Tesseract): emails, phone numbers, card numbers, street addresses, IP addresses and web addresses. Default: the kinds chosen in Snagster's settings (web addresses are off unless switched on).",
             schema: obj(json!({"kinds": {"type": "array", "items": {"type": "string", "enum": ocr::RedactKinds::NAMES}, "description": "Only these kinds instead of the settings'."}}), &[]),
             edits: true,
         },
@@ -3783,18 +3783,18 @@ mod tests {
         assert!(err_of(ws.call("smart_redact", &json!({"kinds": "emails"}))).contains("list"));
         let list = tool_list();
         let t = list["tools"].as_array().unwrap().iter().find(|t| t["name"] == "smart_redact").unwrap().clone();
-        assert!(t["description"].as_str().unwrap().contains("Windows only"));
+        assert!(t["description"].as_str().unwrap().contains("Windows or Linux with Tesseract"));
         assert_eq!(t["inputSchema"]["properties"]["kinds"]["items"]["enum"], json!(ocr::RedactKinds::NAMES));
     }
 
     #[test]
-    fn text_recognition_tools_say_they_are_windows_only() {
+    fn text_recognition_tools_describe_linux_and_windows() {
         let list = tool_list();
         for name in ["read_text", "read_screen_text", "smart_redact", "simplify"] {
             let t = list["tools"].as_array().unwrap().iter().find(|t| t["name"] == name).unwrap().clone();
-            assert!(t["description"].as_str().unwrap().contains("Windows only"), "{name}");
+            assert!(t["description"].as_str().unwrap().contains("Windows or Linux with Tesseract"), "{name}");
         }
-        for word in ["HEVC", "WMV", "record_gif", "Studio", "make_guide", "library", "Windows only"] {
+        for word in ["HEVC", "WMV", "record_gif", "Studio", "make_guide", "library", "Tesseract"] {
             assert!(INSTRUCTIONS.contains(word), "the instructions mention {word}");
         }
     }

@@ -38,10 +38,10 @@ pub(super) fn tools() -> Vec<Tool> {
             edits: true,
         },
         Tool { name: "pick_color", description: "The colour of one desktop pixel, as #RRGGBB.", schema: obj(json!({"x": {"type": "number", "description": "Desktop x in pixels."}, "y": {"type": "number", "description": "Desktop y in pixels."}}), &["x", "y"]), edits: false },
-        Tool { name: "read_screen_text", description: "Read the text in a desktop rectangle (Windows only: Windows text recognition), without changing the current picture. Use read_text instead for the current picture.", schema: obj(area("desktop"), &["x", "y", "width", "height"]), edits: false },
+        Tool { name: "read_screen_text", description: "Read the text in a desktop rectangle (Windows or Linux with Tesseract), without changing the current picture. Use read_text instead for the current picture.", schema: obj(area("desktop"), &["x", "y", "width", "height"]), edits: false },
         Tool {
             name: "simplify",
-            description: "Turn every line of text in the current picture into a plain bar, so it shows the layout without the details (Windows only: uses Windows text recognition).",
+            description: "Turn every line of text in the current picture into a plain bar, so it shows the layout without the details (Windows or Linux with Tesseract).",
             schema: obj(json!({}), &[]),
             edits: true,
         },

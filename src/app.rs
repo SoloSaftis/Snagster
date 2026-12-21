@@ -1689,7 +1689,7 @@ impl SnagApp {
         }
         while let Ok(r) = self.ocr_rx.try_recv() {
             self.ocr_busy = false;
-            self.ocr_done(r);
+            self.ocr_done(ctx, r);
         }
         self.poll_gif_load(ctx);
         for apply in self.jobs.finished(32) {
@@ -1763,7 +1763,7 @@ impl SnagApp {
         });
     }
 
-    fn ocr_done(&mut self, r: OcrResult) {
+    fn ocr_done(&mut self, ctx: &egui::Context, r: OcrResult) {
         let lines = match r.lines {
             Ok(l) => l,
             Err(e) => {
@@ -1777,7 +1777,7 @@ impl SnagApp {
                 if text.trim().is_empty() {
                     self.status = "No text was found there.".into();
                 } else {
-                    let _ = arboard::Clipboard::new().and_then(|mut c| c.set_text(text.clone()));
+                    ctx.copy_text(text.clone());
                     self.status = crate::i18n::tf("Read {count} lines of text; they're copied to the clipboard.", &[("count", &lines.len().to_string())]);
                     self.grabbed_text = Some(text);
                 }

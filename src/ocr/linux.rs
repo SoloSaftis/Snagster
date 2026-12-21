@@ -1,0 +1,96 @@
+//! Native Linux and Flatpak use local Tesseract. Keep the pixels off disk.
+use super::{Line, Word};
+use eframe::egui::{Rect, pos2};
+use image::RgbaImage;
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+pub(super) fn recognize(img: &RgbaImage) -> Result<Vec<Line>, String> {
+    let (w, h) = img.dimensions();
+    if w == 0 || h == 0 {
+        return Err("Select a non-empty area to read.".into());
+    }
+    let languages = Command::new("tesseract").arg("--list-langs").output()
+        .map_err(|_| "Install Tesseract and English language data to use Grab Text.")?;
+    let available = String::from_utf8_lossy(&languages.stdout);
+    let has = |name: &str| available.lines().any(|l| l.trim() == name);
+    let lang = match (has("eng"), has("nor")) {
+        (true, true) => "eng+nor",
+        (true, false) => "eng",
+        (false, true) => "nor",
+        _ => return Err("Install Tesseract English or Norwegian language data to use Grab Text.".into()),
+    };
+    let scale = if w <= 2048 && h <= 1024 { 2 } else { 1 };
+    let mut gray = image::imageops::grayscale(img);
+    if scale > 1 {
+        gray = image::imageops::resize(&gray, w * scale, h * scale, image::imageops::FilterType::CatmullRom);
+    }
+    // A cropped label may have no margin. Give the recognizer a light border.
+    let dark = gray.as_raw().iter().filter(|&&v| v < 128).count() > gray.as_raw().len() / 2;
+    if dark {
+        image::imageops::invert(&mut gray);
+    }
+    let mut child = Command::new("tesseract")
+        .args(["stdin", "stdout", "-l", lang, "--psm", "6", "-c", "tessedit_create_tsv=1"])
+        .env("OMP_THREAD_LIMIT", "2")
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
+        .spawn().map_err(|e| format!("Could not start Tesseract: {e}"))?;
+    let result = (|| -> std::io::Result<()> {
+        let mut input = std::io::BufWriter::new(child.stdin.take().unwrap());
+        let width = gray.width() as usize + 16;
+        write!(input, "P5\n{width} {}\n255\n", gray.height() + 16)?;
+        let border = vec![255; width * 8];
+        input.write_all(&border)?;
+        for row in gray.as_raw().chunks_exact(width - 16) {
+            input.write_all(&[255; 8])?;
+            input.write_all(row)?;
+            input.write_all(&[255; 8])?;
+        }
+        input.write_all(&border)?;
+        input.flush()
+    })();
+    let output = child.wait_with_output().map_err(|e| format!("Reading text failed: {e}"))?;
+    if !output.status.success() || result.is_err() {
+        return Err("Tesseract could not read the selection. Check its language data.".into());
+    }
+    Ok(lines(&String::from_utf8_lossy(&output.stdout), w, h, scale))
+}
+
+fn lines(tsv: &str, w: u32, h: u32, scale: u32) -> Vec<Line> {
+    let mut out = Vec::<Line>::new();
+    let mut group = None;
+    for row in tsv.lines() {
+        let fields: Vec<_> = row.splitn(12, '\t').collect();
+        if fields.len() != 12 || fields[0] != "5" || fields[11].trim().is_empty() {
+            continue;
+        }
+        let [Ok(x), Ok(y), Ok(width), Ok(height)] = [6usize, 7, 8, 9].map(|i| fields[i].parse::<u32>()) else { continue };
+        let point = |a: u32, b: u32| pos2(
+            (a.saturating_sub(8) as f32 / scale as f32).min(w as f32),
+            (b.saturating_sub(8) as f32 / scale as f32).min(h as f32),
+        );
+        let rect = Rect::from_min_max(point(x, y), point(x.saturating_add(width), y.saturating_add(height)));
+        if !rect.is_positive() { continue; }
+        let key = [fields[1], fields[2], fields[3], fields[4]];
+        if group != Some(key) {
+            group = Some(key);
+            out.push(Line { text: String::new(), words: vec![] });
+        }
+        let line = out.last_mut().unwrap();
+        let text = fields[11].trim();
+        if !line.words.is_empty() { line.text.push(' '); }
+        line.text.push_str(text);
+        line.words.push(Word { text: text.into(), rect });
+    }
+    out
+}
+
+#[test]
+fn boxes_map_back_to_the_original_selection() {
+    let data = "5\t1\t1\t1\t1\t1\t12\t14\t20\t10\t99\tHello\n5\t1\t1\t1\t1\t2\t36\t14\t24\t10\t88\tÅse\n5\t1\t1\t2\t1\t1\t0\t30\t250\t55\t95\tNext";
+    let result = lines(data, 50, 30, 2);
+    assert_eq!(super::plain_text(&result), "Hello Åse\nNext");
+    assert_eq!(result[0].words[0].rect, Rect::from_min_max(pos2(2., 3.), pos2(12., 8.)));
+    assert_eq!(result[1].rect().max, pos2(50., 30.));
+    assert!(lines("bad input", 5, 5, 1).is_empty());
+}

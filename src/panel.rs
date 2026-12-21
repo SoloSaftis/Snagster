@@ -378,7 +378,7 @@ impl SnagApp {
                         }
                     });
                 });
-                if ui.button(" + ").on_hover_text(crate::i18n::t("Save these choices as a preset")).clicked() {
+                if ui.button(RichText::new(crate::look::ph::FLOPPY_DISK).font(FontId::new(17.0, crate::look::icons()))).on_hover_text(crate::i18n::t("Save these choices as a preset")).clicked() {
                     let preset = self.panel_as_preset();
                     self.status = crate::i18n::tf("Saved the preset \"{name}\".", &[("name", &preset.name)]);
                     self.settings.presets.push(preset);

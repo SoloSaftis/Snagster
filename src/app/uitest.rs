@@ -522,8 +522,7 @@ impl UiTest {
                 if a.ocr_busy {
                     return false;
                 }
-                // Text recognition is built into Windows only; elsewhere it must say so, not fail silently.
-                if cfg!(windows) {
+                if cfg!(any(windows, target_os = "linux")) {
                     assert!(a.grabbed_text.as_deref().is_some_and(|t| t.contains("Snagster")), "text not read");
                 } else {
                     assert!(a.status.contains("Windows"), "no clear message: {}", a.status);
@@ -542,7 +541,7 @@ impl UiTest {
                 if a.ocr_busy {
                     return false;
                 }
-                if cfg!(windows) {
+                if cfg!(any(windows, target_os = "linux")) {
                     assert!(a.status.contains("Blurred"), "nothing redacted: {}", a.status);
                 } else {
                     assert!(a.status.contains("Windows"), "no clear message: {}", a.status);

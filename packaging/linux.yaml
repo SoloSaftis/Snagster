@@ -24,6 +24,9 @@ contents:
 overrides:
   deb:
     depends:
+      - tesseract-ocr
+      - tesseract-ocr-eng
+      - tesseract-ocr-nor
       - libc6 (>= 2.39)
       - libstdc++6
       - libgcc-s1
@@ -47,6 +50,9 @@ overrides:
       - xdg-desktop-portal
   rpm:
     depends:
+      - tesseract
+      - tesseract-langpack-eng
+      - tesseract-langpack-nor
       - glibc >= 2.39
       - libstdc++
       - libgcc
@@ -66,6 +72,9 @@ overrides:
       - xdg-desktop-portal
   archlinux:
     depends:
+      - tesseract
+      - tesseract-data-eng
+      - tesseract-data-nor
       - glibc>=2.39
       - gcc-libs
       - libpipewire

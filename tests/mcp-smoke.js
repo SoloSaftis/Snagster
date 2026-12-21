@@ -90,7 +90,7 @@ function stdio() {
         check(byName('save').annotations.destructiveHint === true && byName('set_setting').annotations.destructiveHint === true, 'save and set_setting are marked destructive');
         const rv = byName('record_video').inputSchema.properties;
         check(rv.audio && rv.microphone && rv.format.enum[0] === 'mp4', 'record_video takes audio and microphone');
-        check(byName('read_text').description.includes('Windows only'), 'text recognition says Windows only');
+        check(byName('read_text').description.includes('Windows or Linux with Tesseract'), 'text recognition lists Windows and Linux');
         const prompts = await call('prompts/list', {});
         check(prompts.result && prompts.result.prompts.length >= 5, 'prompts/list');
         const res = await call('resources/list', {});

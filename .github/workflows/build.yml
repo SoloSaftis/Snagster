@@ -315,7 +315,7 @@ jobs:
             libwayland-dev libxkbcommon-dev libgbm-dev libegl1-mesa-dev libgl1-mesa-dev libdrm-dev \
             libxcb1-dev libxcb-randr0-dev libxcb-shm0-dev libxcb-xfixes0-dev libxcb-shape0-dev \
             libdbus-1-dev libfuse2 \
-            libva2 libva-drm2 \
+            libva2 libva-drm2 tesseract-ocr tesseract-ocr-eng tesseract-ocr-nor \
             nasm
       # The program and its unit-test program in one go: two separate single-unit LTO builds of
       # our crate, which cargo runs side by side on the runner's cores instead of one after the

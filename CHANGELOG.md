@@ -2,8 +2,9 @@
 
 What changed for people using Snagster, per version.
 
-## 0.10.16 – 2026-12-21
+## 0.10.17 – 2026-12-21
 
+- Grab Text now reads English and Norwegian locally on Linux. The panel uses a save icon for presets.
 - Compact mode keeps menus and Settings at desktop scale. Record aligns switches with the format controls and hides screenshot effects.
 - The capture panel uses the same Screenshot, Record and Live tabs as the full app. Open Snagster continues on the selected tab. Print Screen keeps its capture shortcut.
 - KDE Wayland opens the tray panel at its compact size, keeps it out of the taskbar and hides it before restoring editor dimensions.
