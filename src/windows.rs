@@ -46,7 +46,7 @@ pub(crate) fn own_window<R>(ctx: &egui::Context, w: Win, open: &mut bool, add: i
         crate::x11_dialog::closed(w.key);
         return None;
     }
-    if in_window(ctx) {
+    if embed_dialog(ctx.embed_viewports(), IN_WINDOW.load(std::sync::atomic::Ordering::Relaxed), w.key) {
         return in_window_box(ctx, &w, open, add);
     }
     // Back from inside the window (the compact panel opened): it opens afresh there next time.
@@ -123,8 +123,10 @@ fn own_window_builder(w: &Win, at: Pos2) -> egui::ViewportBuilder {
 /// shows Minimise on it, it can fall behind, and it opens anywhere), and in check runs.
 pub(crate) static IN_WINDOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-fn in_window(ctx: &egui::Context) -> bool {
-    ctx.embed_viewports() || IN_WINDOW.load(std::sync::atomic::Ordering::Relaxed)
+// Settings is a modeless workspace. Keep it movable between monitors just like
+// Settings opened from the compact panel. Headless hosts still embed every view.
+fn embed_dialog(embedded_host: bool, wayland_main: bool, key: &str) -> bool {
+    embedded_host || (wayland_main && key != SETTINGS_KEY)
 }
 
 /// The room boxes inside the window have: the window less a margin all round.
@@ -2984,6 +2986,16 @@ mod tests {
         assert_eq!(centered_on(right, vec2(700.0, 600.0), Some(vec2(1920.0, 1080.0))), pos2(1220.0, 480.0));
         // A box bigger than the monitor starts at its corner.
         assert_eq!(centered_on(main, vec2(3000.0, 2000.0), Some(vec2(1920.0, 1080.0))), pos2(0.0, 0.0));
+    }
+
+    #[test]
+    fn settings_has_its_own_window_from_both_wayland_surfaces() {
+        for main in [true, false] {
+            assert!(!embed_dialog(false, main, SETTINGS_KEY));
+            assert!(embed_dialog(true, main, SETTINGS_KEY));
+        }
+        assert!(embed_dialog(false, true, "confirm"));
+        assert!(!embed_dialog(false, false, "confirm"));
     }
 
     /// In check runs (no extra windows) a box shows inside the main window, and its content runs.

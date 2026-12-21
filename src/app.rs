@@ -4704,7 +4704,7 @@ impl SnagApp {
             use raw_window_handle::{HasDisplayHandle as _, RawDisplayHandle};
             let display = frame.display_handle().map(|h| h.as_raw());
             self.native_wayland = matches!(display, Ok(RawDisplayHandle::Wayland(_)));
-            // Native Wayland: the boxes are drawn inside this window, which they can't be given
+            // Native Wayland: boxes other than Settings are drawn inside this window, which they can't be given
             // as their parent (`windows::IN_WINDOW`). Not in the compact panel: its window is
             // too small for them, so they keep windows of their own there.
             crate::windows::IN_WINDOW.store(self.native_wayland && !self.panel_open, Ordering::Relaxed);
