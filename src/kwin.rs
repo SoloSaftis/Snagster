@@ -235,7 +235,8 @@ impl TrayWindow {
                 }
             }
             // Let Wayland commit the changed minimum size and decorations first.
-            if mode == Mode::Panel || old == Mode::Panel {
+            // At startup the first hide can also precede KWin mapping the window.
+            if mode == Mode::Panel || old == Mode::Panel || mode == Mode::Tray {
                 std::thread::sleep(std::time::Duration::from_millis(90));
             }
             let script = tray_script(std::process::id(), old, mode, native, editor);
