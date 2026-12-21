@@ -4,6 +4,9 @@ What changed for people using Snagster, per version.
 
 ## 0.10.18 – 2026-12-21
 
+- Grab Text from the compact panel returns to a small text box without opening the editor.
+- Search the AI apps tool list by name, category or description. Small result sets expand automatically.
+- Hardware video encoding uses less CPU for color conversion on AVX2 processors.
 - Faster offline Grab Text for Linux screenshot selections.
 - Check for updates works with native Linux packages.
 

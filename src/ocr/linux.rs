@@ -58,6 +58,33 @@ fn scaling_is_bounded_for_large_selections() {
     assert_eq!(selection_scale(u32::MAX, 1), 1);
 }
 
+// Low-contrast labels can disappear next to the white OCR margin. Normalize
+// before resampling, leaving near-flat noise and ordinary screenshots alone.
+fn stretch_label(gray: &mut image::GrayImage) {
+    let (lo, hi) = gray.as_raw().iter().fold((255u8, 0u8), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+    let range = u16::from(hi.saturating_sub(lo));
+    if (12..=128).contains(&range) {
+        for pixel in gray.pixels_mut() {
+            pixel[0] = ((u16::from(pixel[0] - lo) * 255 + range / 2) / range) as u8;
+        }
+    }
+}
+
+#[test]
+fn dim_labels_recover_contrast_without_amplifying_blank_areas() {
+    for (input, expected) in [
+        ([20, 40, 60], [0, 128, 255]),
+        ([200, 220, 240], [0, 128, 255]),
+        ([18, 19, 21], [18, 19, 21]),
+        ([33, 33, 33], [33, 33, 33]),
+        ([5, 20, 238], [5, 20, 238]),
+    ] {
+        let mut gray = image::GrayImage::from_raw(3, 1, input.to_vec()).unwrap();
+        stretch_label(&mut gray);
+        assert_eq!(gray.into_raw(), expected);
+    }
+}
+
 pub(super) fn recognize(img: &RgbaImage) -> Result<Vec<Line>, String> {
     let (w, h) = img.dimensions();
     if w == 0 || h == 0 {
@@ -66,6 +93,7 @@ pub(super) fn recognize(img: &RgbaImage) -> Result<Vec<Line>, String> {
     let (mut engine, lang) = engine()?;
     let scale = selection_scale(w, h);
     let mut gray = image::imageops::grayscale(img);
+    stretch_label(&mut gray);
     if scale > 1 {
         gray = image::imageops::resize(&gray, w * scale, h * scale, image::imageops::FilterType::CatmullRom);
     }

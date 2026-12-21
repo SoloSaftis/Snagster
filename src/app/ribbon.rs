@@ -236,6 +236,8 @@ pub(crate) struct Extra {
     pub update: crate::app::updates_ui::UpdateUi,
     pub mcp_server: Option<crate::mcp_http::Server>,
     pub mcp_error: Option<String>,
+    pub mcp_connection_tab: bool,
+    pub mcp_query: String,
     pub mcp_wanted: Option<(u16, String)>,
     /// Microphones, and this computer's video encoders: both listed on a thread of their own
     /// (asking the sound system or Media Foundation can take a while).

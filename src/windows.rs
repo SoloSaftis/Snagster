@@ -621,7 +621,17 @@ impl SnagApp {
                     });
                 }
                 ui.separator();
-                egui::ScrollArea::vertical().show(ui, |ui| match self.settings_tab {
+                // Keep the tool search above the scrolling results, with a separate
+                // scroll position for the connection instructions and other panes.
+                let mut scroll = egui::ScrollArea::vertical();
+                if self.settings_tab == SettingsTab::Ai {
+                    if self.ai_toolbar(ui) {
+                        scroll = scroll.vertical_scroll_offset(0.0);
+                    }
+                    scroll = scroll.id_salt(("ai-apps", self.x.mcp_connection_tab))
+                        .max_height((ui.available_height() - 48.0).max(60.0));
+                }
+                scroll.show(ui, |ui| match self.settings_tab {
                     SettingsTab::AfterCapture => {
                         let s = &mut self.settings;
                         ui.label(crate::i18n::t("When a capture is taken:"));
@@ -841,7 +851,8 @@ impl SnagApp {
                     SettingsTab::Presets => {
                         run_preset = self.presets_tab(ui);
                     }
-                    SettingsTab::Ai => self.ai_tab(ui),
+                    SettingsTab::Ai if self.x.mcp_connection_tab => self.ai_connections(ui),
+                    SettingsTab::Ai => ai_tools(ui, &self.x.mcp_query),
                     SettingsTab::Streaming => self.streaming_tab(ui),
                     SettingsTab::Language => self.language_tab(ui),
                 });
@@ -1251,13 +1262,14 @@ impl SnagApp {
     pub(crate) fn text_window(&mut self, ctx: &egui::Context) {
         let Some(mut text) = self.grabbed_text.take() else { return };
         let mut open = true;
-        own_window(ctx, Win { key: "grabbed-text", title: crate::i18n::t("Grabbed text"), size: vec2(560.0, 460.0), resizable: true }, &mut open, |ui| {
+        let size = if self.panel_open { vec2(460.0, 280.0) } else { vec2(560.0, 460.0) };
+        own_window(ctx, Win { key: "grabbed-text", title: crate::i18n::t("Grabbed text"), size, resizable: true }, &mut open, |ui| {
             ui.label(RichText::new(crate::i18n::t("Already copied. Edit it here if you like, then copy again.")).color(pal().dim));
-            egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+            egui::ScrollArea::vertical().max_height((ui.available_height() - 40.0).max(32.0)).show(ui, |ui| {
                 ui.add(egui::TextEdit::multiline(&mut text).desired_width(f32::INFINITY).desired_rows(12));
             });
             if ui.button(crate::i18n::t("Copy")).clicked() {
-                let _ = arboard::Clipboard::new().and_then(|mut c| c.set_text(text.clone()));
+                ui.ctx().copy_text(text.clone());
             }
         });
         if open {
@@ -2376,21 +2388,110 @@ pub fn runs_at_startup() -> bool {
     }
 }
 
+fn ai_category(name: &str) -> &'static str {
+    match name {
+        n if n.starts_with("capture_") => "Capture",
+        "list_monitors" | "list_windows" | "list_presets" | "run_preset" | "pick_color" => "Capture",
+        "read_text" | "read_screen_text" | "simplify" | "smart_redact" => "Grab text",
+        n if n.starts_with("library_") => "Saving & library",
+        "save" | "quick_save" | "save_to_cloud" | "copy_to_clipboard" | "undo_delete" | "make_guide" => "Saving & library",
+        n if n.starts_with("studio_") => "Studio",
+        "list_sound_programs" | "set_program_sound" => "Studio",
+        n if n.starts_with("stream_") || n.starts_with("replay_") || n == "ink_clear" => "Streaming",
+        "record_video" | "record_gif" | "list_video_encoders" | "list_audio_devices" | "list_recordings" | "video_info" | "gif_edit" => "Recording",
+        "app_info" | "app_command" | "list_commands" | "check_for_update" | "get_settings" | "set_setting" | "list_settings" | "list_languages" | "set_language" => "Settings",
+        _ => "Editor",
+    }
+}
+
+fn matching_tools(query: &str) -> Vec<(&'static str, &'static str)> {
+    let mut tools = crate::mcp::tool_names();
+    let query = query.trim().to_lowercase();
+    if query.contains('_') && let Some(&exact) = tools.iter().find(|(name, _)| *name == query) {
+        return vec![exact];
+    }
+    if !query.is_empty() {
+        tools.retain(|&(name, description)| {
+            let category = ai_category(name);
+            let local = crate::i18n::t(category);
+            let alias = if category == "Grab text" { "ocr" } else { "" };
+            let text = format!("{name} {category} {local} {alias} {description}").to_lowercase();
+            query.split_whitespace().all(|word| text.contains(word))
+        });
+    }
+    tools.sort_unstable_by_key(|&(name, _)| (ai_category(name), name));
+    tools
+}
+
+fn ai_tools(ui: &mut egui::Ui, query: &str) {
+    use crate::i18n::{t, tf};
+    let tools = matching_tools(query);
+    if tools.is_empty() {
+        ui.label(RichText::new(t("No matching tools")).color(pal().dim));
+        return;
+    }
+    if tools.len() > 1 {
+        ui.label(tf("{n} tools an AI can use", &[("n", &tools.len().to_string())]));
+    }
+    let show_details = tools.len() <= 3;
+    let columns = (ui.available_width() / 285.0).floor().clamp(1.0, 3.0) as usize;
+    for group in tools.chunk_by(|a, b| ai_category(a.0) == ai_category(b.0)) {
+        ui.add_space(6.0);
+        ui.label(RichText::new(t(ai_category(group[0].0))).strong());
+        ui.separator();
+        for row in group.chunks(columns) {
+            ui.columns(columns.min(group.len()), |cells| {
+                for (cell, &(name, description)) in cells.iter_mut().zip(row) {
+                    let r = egui::CollapsingHeader::new(RichText::new(name).monospace())
+                        .id_salt((name, show_details))
+                        .default_open(show_details)
+                        .show(cell, |ui| ui.add(egui::Label::new(description).wrap()));
+                    if r.body_response.is_none() {
+                        r.header_response.on_hover_text(description);
+                    }
+                }
+            });
+        }
+    }
+}
+
 impl SnagApp {
+    /// Only view state changes here. Neither browsing nor filtering enables a server.
+    fn ai_toolbar(&mut self, ui: &mut egui::Ui) -> bool {
+        use crate::i18n::t;
+        ui.horizontal_wrapped(|ui| {
+            ui.selectable_value(&mut self.x.mcp_connection_tab, false, t("Tools"));
+            ui.selectable_value(&mut self.x.mcp_connection_tab, true, format!("{} (MCP)", t("Connection")));
+        });
+        ui.add_space(4.0);
+        if self.x.mcp_connection_tab {
+            return false;
+        }
+        ui.horizontal(|ui| {
+            let width = (ui.available_width() - 28.0 - ui.spacing().item_spacing.x - 12.0).max(60.0);
+            let field = ui.add(egui::TextEdit::singleline(&mut self.x.mcp_query).hint_text(t("Search")).desired_width(width));
+            if crate::look::icon_button(ui, crate::look::ph::X, t("Clear")).clicked() {
+                self.x.mcp_query.clear();
+                field.request_focus();
+                return true;
+            }
+            field.changed()
+        }).inner
+    }
+
     /// How to let AI apps (Claude Code, Claude Desktop, Cursor...) use Snagster over MCP.
-    fn ai_tab(&mut self, ui: &mut egui::Ui) {
+    fn ai_connections(&mut self, ui: &mut egui::Ui) {
         use crate::i18n::{t, tf};
         let exe = crate::packaged::mcp_command();
-        ui.label(t("Snagster is an MCP server: any AI app that speaks MCP can capture the screen, mark up pictures, read text, record videos and run Studio. Apps on this computer only; nothing goes online."));
         ui.add_space(6.0);
         let copy_row = |ui: &mut egui::Ui, label: &str, text: String| {
             ui.label(RichText::new(label).strong());
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let mut tx = text.clone();
                 let rows = tx.lines().count().max(1);
-                ui.add(egui::TextEdit::multiline(&mut tx).code_editor().desired_rows(rows).desired_width(470.0));
+                ui.add(egui::TextEdit::multiline(&mut tx).code_editor().desired_rows(rows).desired_width((ui.available_width() - 90.0).max(100.0)));
                 if ui.button(t("Copy")).clicked() {
-                    let _ = arboard::Clipboard::new().and_then(|mut c| c.set_text(text.clone()));
+                    ui.ctx().copy_text(text.clone());
                 }
             });
             ui.add_space(6.0);
@@ -2413,7 +2514,7 @@ impl SnagApp {
         egui::CollapsingHeader::new(RichText::new(t("Apps that connect to a server (HTTP)")).strong()).default_open(true).show(ui, |ui| {
             ui.label(RichText::new(t("Open WebUI, AnythingLLM, LibreChat, n8n, LM Studio, your own agent: local AI models (Ollama, llama.cpp, LM Studio) work through these apps.")).color(pal().dim));
             ui.checkbox(&mut self.settings.mcp_http, t("Let AI apps on this computer connect while Snagster runs"));
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(t("Port"));
                 ui.add(egui::DragValue::new(&mut self.settings.mcp_port).range(1024..=65535));
                 ui.label(t("Password (optional)"));
@@ -2440,14 +2541,6 @@ impl SnagApp {
         });
         ui.add_space(4.0);
         copy_row(ui, t("From a terminal"), format!("\"{exe}\" help"));
-        ui.label(RichText::new(tf("{n} tools an AI can use", &[("n", &crate::mcp::tool_names().len().to_string())])).strong());
-        egui::Grid::new("mcp-tools").striped(true).spacing(vec2(12.0, 3.0)).show(ui, |ui| {
-            for (n, d) in crate::mcp::tool_names() {
-                ui.label(RichText::new(n).monospace());
-                ui.add(egui::Label::new(RichText::new(d).color(pal().dim).size(12.0)).wrap());
-                ui.end_row();
-            }
-        });
     }
 
     /// Language and updates.
@@ -2951,6 +3044,41 @@ mod tests {
             assert!(height >= 54.0, "{}: the icons are drawn", start.key());
             assert!(!row || height > 70.0, "{}: a group of panes gets its row", start.key());
         }
+    }
+
+    #[test]
+    fn ai_tool_search_matches_names_descriptions_and_categories() {
+        let all = matching_tools("  ");
+        assert_eq!(all.len(), crate::mcp::tool_names().len());
+        let names = |q| matching_tools(q).into_iter().map(|(n, _)| n).collect::<Vec<_>>();
+        assert_eq!(names("  READ_SCREEN_TEXT "), ["read_screen_text"]);
+        assert!(names("desktop rectangle").contains(&"read_screen_text"));
+        assert!(names("grab text").contains(&"simplify"));
+        assert_eq!(names("OCR   pixelate"), ["smart_redact"]);
+        assert!(names("nonexistent_tool_123").is_empty());
+    }
+
+    #[test]
+    fn ai_tool_browser_fits_and_leaves_connection_settings_alone() {
+        let mut a = SnagApp::blank(Settings { mcp_http: true, mcp_port: 42123, mcp_token: "test".into(), ..Default::default() }, false, None);
+        let ctx = egui::Context::default();
+        for width in [285.0, 690.0, 1100.0] {
+            for query in ["", "read_text", "nonexistent_tool_123"] {
+                a.x.mcp_query = query.into();
+                ctx.run_ui(Default::default(), |ui| {
+                    let response = ui.scope(|ui| {
+                        ui.set_width(width);
+                        assert!(!a.ai_toolbar(ui));
+                        ai_tools(ui, &a.x.mcp_query);
+                    }).response;
+                    assert!(response.rect.width() <= width + 1.0, "{width} {query}: {:?}", response.rect);
+                }).textures_delta.clear();
+                assert_eq!(a.x.mcp_query, query);
+            }
+        }
+        assert!(a.settings.mcp_http);
+        assert_eq!(a.settings.mcp_port, 42123);
+        assert_eq!(a.settings.mcp_token, "test");
     }
 
     #[test]

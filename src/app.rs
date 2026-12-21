@@ -1004,7 +1004,11 @@ impl SnagApp {
         // A shortcut may arrive while the panel is open. Use the same path
         // as its Capture button so the panel cannot cover the selection.
         if self.panel_open {
-            self.leave_panel(ctx);
+            if matches!(kind, CaptureKind::Pick(_, PickPurpose::GrabText)) {
+                self.grabbed_text = None;
+            } else {
+                self.leave_panel(ctx);
+            }
         }
         self.commit_text();
         self.ask_screen_access_once();
@@ -1186,7 +1190,16 @@ impl SnagApp {
             let ppp = ctx.input(|i| i.viewport().native_pixels_per_point).unwrap_or(1.0);
             ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos2(p.x / ppp, p.y / ppp)));
         }
-        if show_editor {
+        if self.panel_open {
+            // A text selection borrowed the compact window for its fullscreen picker.
+            // Never draw an editor frame between the picker and the result or cancel.
+            self.overlay_from_tray = false;
+            let ppp = ctx.input(|i| i.viewport().native_pixels_per_point).unwrap_or(1.0);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(crate::panel::PANEL_SIZE * crate::panel::compact_scale(ppp)));
+            ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(egui::WindowLevel::AlwaysOnTop));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        } else if show_editor {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         } else if std::mem::take(&mut self.overlay_from_tray) && self.tray.is_some() {
             self.hide_to_tray(ctx);
@@ -5009,8 +5022,9 @@ impl SnagApp {
         if self.panel_open {
             egui::CentralPanel::default().frame(Self::panel_frame()).show(ui, |ui| self.panel_ui(ui));
             self.settings_window(&ctx);
+            self.text_window(&ctx);
             self.stream_confirm_window(&ctx);
-        self.screen_access_window(&ctx);
+            self.screen_access_window(&ctx);
             return;
         }
         if self.bar.shown(self.mini.is_some(), Instant::now()) {
@@ -6412,7 +6426,7 @@ impl eframe::App for SnagApp {
         #[cfg(target_os = "linux")]
         if self.persist && self.native_wayland && crate::kwin::on_kde() {
             use crate::kwin::Mode;
-            let mode = if self.in_tray { Mode::Tray } else if self.panel_open { Mode::Panel } else { Mode::Editor };
+            let mode = if self.in_tray { Mode::Tray } else if self.panel_open && self.overlay.is_none() { Mode::Panel } else { Mode::Editor };
             self.tray_window.update(mode, ctx.native_pixels_per_point().unwrap_or(1.0), self.normal_size.unwrap_or(vec2(1280.0, 800.0)));
         }
         self.sweep_textures(started);
@@ -6893,6 +6907,20 @@ pub(crate) fn overlay_show_commands(at: Pos2) -> Vec<egui::ViewportCommand> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn grabbed_text_returns_to_the_panel_without_editor_geometry() {
+        let ctx = egui::Context::default();
+        let mut app = SnagApp::blank(Settings::default(), false, None);
+        app.panel_open = true;
+        app.overlay_from_tray = true;
+        let mut out = ctx.run_ui(Default::default(), |ui| app.leave_overlay(ui.ctx(), true));
+        out.textures_delta.clear();
+        assert!(app.panel_open && !app.overlay_from_tray);
+        let commands = &out.viewport_output[&egui::ViewportId::ROOT].commands;
+        assert!(commands.iter().any(|c| matches!(c, egui::ViewportCommand::InnerSize(size) if size.x < 800.0 && size.y < 300.0)));
+        assert!(!commands.iter().any(|c| matches!(c, egui::ViewportCommand::Decorations(true))));
+    }
+
     #[test]
     fn welcome_cards_sit_in_a_row_of_four_in_a_wide_window() {
         let (columns, w) = super::welcome_columns(1280.0, 180.0);

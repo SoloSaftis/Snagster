@@ -529,6 +529,12 @@ impl SnagApp {
     fn panel_capture(&mut self, ctx: &egui::Context) {
         let p = self.settings.panel.clone();
         self.settings.delay_s = if p.delay_on { p.delay_s } else { 0 };
+        // Text extraction has no picture to edit. Keep the compact host for the result.
+        if p.tab != 2 && p.selection == PanelSelection::GrabText {
+            self.pending_panel = None;
+            self.do_action(ctx, Action::GrabText);
+            return;
+        }
         self.leave_panel(ctx);
         if p.tab == 2 {
             if self.is_recording() {
@@ -570,10 +576,7 @@ impl SnagApp {
             PanelSelection::Multi => self.do_action(ctx, Action::MultiArea),
             PanelSelection::MenuDelayed => self.do_action(ctx, Action::MenuCapture),
             PanelSelection::ScrollYourself => self.do_action(ctx, Action::ManualScroll),
-            PanelSelection::GrabText => {
-                self.pending_panel = None;
-                self.do_action(ctx, Action::GrabText);
-            }
+            PanelSelection::GrabText => unreachable!("handled before leaving the panel"),
         }
     }
 

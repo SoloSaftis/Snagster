@@ -918,9 +918,8 @@ pub(crate) fn bands_for(w: usize, h: usize) -> usize {
 /// Run `f(rgba rows, [plane rows...])` over bands of row pairs on several
 /// threads. Each band gets its own slices of every plane: `planes` are (buffer, bytes per row
 /// pair) and are cut at the same row pairs.
-fn in_bands<const N: usize>(w: usize, h: usize, rgba: &[u8], mut planes: [(&mut [u8], usize); N], f: impl Fn(&[u8], [&mut [u8]; N]) + Sync) {
+fn in_bands<const N: usize>(w: usize, h: usize, bands: usize, rgba: &[u8], mut planes: [(&mut [u8], usize); N], f: impl Fn(&[u8], [&mut [u8]; N]) + Sync) {
     let pairs = h / 2;
-    let bands = bands_for(w, h);
     let per = pairs.div_ceil(bands.max(1));
     std::thread::scope(|s| {
         let mut rest = rgba;
@@ -954,17 +953,87 @@ fn plane_row(p: &mut [u8], i: usize, stride: usize, w: usize) -> &mut [u8] {
     &mut p[at..end]
 }
 
+/// Convert eight pixels from each row, four 2x2 chroma samples per step.
+/// All loads and stores are bounded by the shortest row, including partial driver planes.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn nv12_avx2(top: &[u8], bottom: &[u8], y0: &mut [u8], y1: &mut [u8], uv: &mut [u8]) {
+    use std::arch::x86_64::*;
+    let end = (top.len() / 4).min(bottom.len() / 4).min(y0.len()).min(y1.len()).min(uv.len()) & !7;
+    for x in (0..end).step_by(8) {
+        // SAFETY: each source has at least eight RGBA pixels left.
+        let a = unsafe { _mm256_loadu_si256(top.as_ptr().add(4 * x).cast()) };
+        let b = unsafe { _mm256_loadu_si256(bottom.as_ptr().add(4 * x).cast()) };
+        // Bias RGB to signed bytes so the unsigned coefficients include 157. The
+        // largest intermediate fits i16, and the final addition wraps to unsigned.
+        let y = |p| {
+            _mm256_maddubs_epi16(
+                _mm256_set1_epi32(i32::from_le_bytes([47, 157, 16, 0])),
+                _mm256_xor_si256(p, _mm256_set1_epi8(-128)),
+            )
+        };
+        let lum = _mm256_hadd_epi16(y(a), y(b));
+        let lum = _mm256_srli_epi16::<8>(_mm256_add_epi16(lum, _mm256_set1_epi16(128 * 220 + 128 + 16 * 256)));
+        // Horizontal add interleaves the top and bottom four-pixel groups.
+        let lum = _mm256_permute4x64_epi64::<0xd8>(lum);
+        let ys = _mm_packus_epi16(_mm256_castsi256_si128(lum), _mm256_extracti128_si256::<1>(lum));
+
+        // Average all four pixels before rounding, exactly as in block().
+        let avg = |a, b| {
+            let sum = _mm256_add_epi16(_mm256_and_si256(a, _mm256_set1_epi16(255)), _mm256_and_si256(b, _mm256_set1_epi16(255)));
+            let sum = _mm256_add_epi16(sum, _mm256_srli_epi64::<32>(sum));
+            _mm256_srli_epi16::<2>(_mm256_add_epi16(sum, _mm256_set1_epi16(2)))
+        };
+        let rb = avg(a, b);
+        let ga = avg(_mm256_srli_epi16::<8>(a), _mm256_srli_epi16::<8>(b));
+        // Duplicate each average for the U and V coefficient pairs.
+        let rgb = _mm256_shuffle_epi32::<0xa0>(_mm256_or_si256(rb, _mm256_slli_epi16::<8>(ga)));
+        let weights = _mm256_set1_epi64x(i64::from_le_bytes([-26i8, -86, 112, 0, 112, -102, -10, 0].map(|v| v as u8)));
+        let sums = _mm256_maddubs_epi16(rgb, weights);
+        let sums = _mm_hadd_epi16(_mm256_castsi256_si128(sums), _mm256_extracti128_si256::<1>(sums));
+        // Each signed sum is within ±112*255, so the biased result is already in 16..=240.
+        let chroma = _mm_srli_epi16::<8>(_mm_add_epi16(sums, _mm_set1_epi16((128u16 * 256 + 128) as i16)));
+        // SAFETY: each destination has at least eight bytes left.
+        unsafe {
+            _mm_storel_epi64(y0.as_mut_ptr().add(x).cast(), ys);
+            _mm_storel_epi64(y1.as_mut_ptr().add(x).cast(), _mm_srli_si128::<8>(ys));
+            _mm_storel_epi64(uv.as_mut_ptr().add(x).cast(), _mm_packus_epi16(chroma, chroma));
+        }
+    }
+    row_pair(
+        &top[end * 4..],
+        &bottom[end * 4..],
+        &mut y0[end..],
+        &mut y1[end..],
+        ChromaRow::Nv12(&mut uv[end..]),
+    );
+}
+
 /// RGBA to NV12: a full-size Y plane, then one half-size plane of interleaved U, V.
 pub fn rgba_to_nv12(rgba: &[u8], w: u32, h: u32, y: &mut [u8], y_stride: usize, uv: &mut [u8], uv_stride: usize) {
     let (w, h) = (w as usize, h as usize);
     debug_assert!(w % 2 == 0 && h % 2 == 0 && rgba.len() >= w * h * 4);
-    in_bands(w, h, rgba, [(y, 2 * y_stride), (uv, uv_stride)], |src, [y, uv]| {
+    #[cfg(target_arch = "x86_64")]
+    let vectorized = std::is_x86_feature_detected!("avx2");
+    #[cfg(not(target_arch = "x86_64"))]
+    let vectorized = false;
+    // With eight pixels per step, avoid creating a thread per small strip on every frame.
+    // Use the caller alone for 720p, up to two workers including the caller at 1080p.
+    let bands = if vectorized { bands_for(w, h).min((w * h).div_ceil(1920 * 540)) } else { bands_for(w, h) };
+    in_bands(w, h, bands, rgba, [(y, 2 * y_stride), (uv, uv_stride)], |src, [y, uv]| {
         for (j, rows) in src.chunks_exact(w * 8).enumerate() {
             let (top, bottom) = rows.split_at(w * 4);
             let (upper, lower) = y.split_at_mut(((2 * j + 1) * y_stride).min(y.len()));
             let y0 = plane_row(upper, 2 * j, y_stride, w);
             let y1 = plane_row(lower, 0, y_stride, w);
-            row_pair(top, bottom, y0, y1, ChromaRow::Nv12(plane_row(uv, j, uv_stride, w)));
+            let uv = plane_row(uv, j, uv_stride, w);
+            #[cfg(target_arch = "x86_64")]
+            if vectorized {
+                // SAFETY: checked AVX2 support before dispatching the bands.
+                unsafe { nv12_avx2(top, bottom, y0, y1, uv) };
+                continue;
+            }
+            row_pair(top, bottom, y0, y1, ChromaRow::Nv12(uv));
         }
     });
 }
@@ -974,7 +1043,7 @@ pub fn rgba_to_i420(rgba: &[u8], w: u32, h: u32, y: &mut [u8], u: &mut [u8], v: 
     let (w, h) = (w as usize, h as usize);
     debug_assert!(w % 2 == 0 && h % 2 == 0 && rgba.len() >= w * h * 4);
     let half = w / 2;
-    in_bands(w, h, rgba, [(y, 2 * w), (u, half), (v, half)], |src, [y, u, v]| {
+    in_bands(w, h, bands_for(w, h), rgba, [(y, 2 * w), (u, half), (v, half)], |src, [y, u, v]| {
         for (((rows, ys), us), vs) in src.chunks_exact(w * 8).zip(y.chunks_exact_mut(2 * w)).zip(u.chunks_exact_mut(half)).zip(v.chunks_exact_mut(half)) {
             let (top, bottom) = rows.split_at(w * 4);
             let (y0, y1) = ys.split_at_mut(w);
@@ -1359,6 +1428,33 @@ mod tests {
             for r in 0..h / 2 {
                 assert_eq!(&uvp[r * uvs..r * uvs + w], &inter[r * w..(r + 1) * w], "padded UV row {r} of {w}x{h}");
             }
+        }
+    }
+
+    #[test]
+    fn nv12_handles_extreme_colors_and_partial_rows() {
+        // Exercise both SIMD lanes and a two-pixel tail. Different alpha values
+        // must not affect either plane, even for saturated colors.
+        let mut pixels = Vec::new();
+        for k in 0..9 {
+            let color = [if k & 1 == 0 { 0 } else { 255 }, if k & 2 == 0 { 0 } else { 255 }, if k & 4 == 0 { 0 } else { 255 }];
+            for alpha in [0, 255] {
+                pixels.extend_from_slice(&color);
+                pixels.push(alpha);
+            }
+        }
+        pixels.extend_from_within(..);
+        let (y, u, v) = reference_420(&pixels, 18, 2);
+        let uv: Vec<_> = u.into_iter().zip(v).flat_map(|(u, v)| [u, v]).collect();
+        for len in 0..=18 {
+            let mut luma = [0; 36];
+            let mut chroma = [0; 18];
+            rgba_to_nv12(&pixels, 18, 2, &mut luma[..18 + len], 18, &mut chroma[..len], 18);
+            let n = len & !1;
+            assert_eq!(&luma[..n], &y[..n]);
+            assert_eq!(&luma[18..18 + n], &y[18..18 + n]);
+            assert_eq!(&chroma[..n], &uv[..n]);
+            assert!(chroma[n..].iter().all(|b| *b == 0));
         }
     }
 
