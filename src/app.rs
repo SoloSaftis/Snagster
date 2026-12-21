@@ -1001,6 +1001,11 @@ impl SnagApp {
             self.status = crate::i18n::t(capture::SCROLL_UNAVAILABLE).into();
             return;
         }
+        // A shortcut may arrive while the panel is open. Use the same path
+        // as its Capture button so the panel cannot cover the selection.
+        if self.panel_open {
+            self.leave_panel(ctx);
+        }
         self.commit_text();
         self.ask_screen_access_once();
         let ppp = ctx.input(|i| i.viewport().native_pixels_per_point).unwrap_or(1.0);
@@ -1012,13 +1017,18 @@ impl SnagApp {
         self.hidden_for_capture = minimized;
         self.started_away = minimized;
         let mut delay = 60;
-        // Wayland: Snagster never minimizes itself for a capture: it couldn't come back (only the
-        // person can un-minimize a Wayland window), and the capture seemed frozen until they
-        // clicked Snagster in the dock. Plain pictures go to the desktop's own screenshot tool.
+        // Standard Wayland cannot restore a minimized window. KDE provides
+        // its own restore path through the same controller as the tray.
         if self.settings.hide_window && !minimized && !self_minimize_blocked() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
             self.hidden_for_capture = true;
             delay = self.settings.hide_settle_ms;
+        }
+        #[cfg(target_os = "linux")]
+        if self.settings.hide_window && !minimized && self.persist && self.native_wayland && crate::kwin::on_kde() {
+            self.hide_to_tray(ctx);
+            self.hidden_for_capture = true;
+            delay = self.settings.hide_settle_ms.max(100);
         }
         delay += delay_s * 1000;
         capture::spawn(kind.clone(), delay, at, ctx.clone(), self.cap_tx.clone());
@@ -1086,6 +1096,10 @@ impl SnagApp {
     /// Native Wayland ignores Visible(false). Minimize there, with KWin handling
     /// taskbar visibility and activation when a tray click brings us back.
     pub(crate) fn hide_to_tray(&mut self, ctx: &egui::Context) {
+        #[cfg(target_os = "linux")]
+        if !self.in_tray && self.persist && self.native_wayland && crate::kwin::on_kde() {
+            crate::kwin::conceal();
+        }
         self.in_tray = true;
         let cmd = if self.native_wayland {
             egui::ViewportCommand::Minimized(true)
@@ -5907,8 +5921,11 @@ impl SnagApp {
             .find(|m| at.0 >= m.x && at.1 >= m.y && at.0 < m.x + m.width as i32 && at.1 < m.y + m.height as i32)
             .or_else(|| mons.iter().find(|m| m.primary))
             .or(mons.first());
-        self.unhide(ctx);
-        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        // KWin must commit the new client geometry before restoring a hidden editor.
+        #[cfg(target_os = "linux")]
+        let staged = self.persist && self.in_tray && self.native_wayland && crate::kwin::on_kde();
+        #[cfg(not(target_os = "linux"))]
+        let staged = false;
         ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(vec2(300.0, 150.0)));
         ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(false));
         ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
@@ -5918,9 +5935,15 @@ impl SnagApp {
             let y = (m.y + m.height as i32) as f32 - (size.y + 64.0) * ppp;
             ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos2(x / ppp, y / ppp)));
         }
-        if !UI_TEST.load(Ordering::Relaxed) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(egui::WindowLevel::AlwaysOnTop));
-            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        if staged {
+            self.in_tray = false;
+        } else {
+            self.unhide(ctx);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            if !UI_TEST.load(Ordering::Relaxed) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(egui::WindowLevel::AlwaysOnTop));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
         }
         self.panel_open = true;
     }

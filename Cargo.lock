@@ -3788,7 +3788,7 @@ dependencies = [
 
 [[package]]
 name = "snagster"
-version = "0.10.13"
+version = "0.10.14"
 dependencies = [
  "ab_glyph",
  "arboard",

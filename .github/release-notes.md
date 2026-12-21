@@ -1,6 +1,8 @@
 Capture your screen, mark it up, record it. Everything runs on your own computer.
 
-**New in 0.10.13**  On Linux, press Print Screen during recording or streaming to take a still of the outgoing video. Ctrl+Print Screen requests a separate desktop capture. Left-click the Linux or Windows tray icon for All-in-One. The compact panel fits scaled Linux displays and opens in the lower-right corner on KDE Wayland. Closing to the tray on KDE Wayland removes the window from the taskbar and Alt+Tab. Choose Quit to exit.
+**New in 0.10.14**  On KDE Wayland the tray panel opens compact, stays out of the taskbar and disappears before capture. The hide-window setting now applies on KDE Wayland too.
+
+**Also included**  On Linux, press Print Screen during recording or streaming to take a still of the outgoing video. Ctrl+Print Screen requests a separate desktop capture. Left-click the Linux or Windows tray icon for All-in-One. The compact panel fits scaled Linux displays and opens in the lower-right corner on KDE Wayland. Closing to the tray on KDE Wayland removes the window from the taskbar and Alt+Tab. Choose Quit to exit.
 
 ## Download
 

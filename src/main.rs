@@ -474,6 +474,11 @@ fn main() -> eframe::Result {
     if app::START_PANEL.load(std::sync::atomic::Ordering::Relaxed) {
         viewport = viewport.with_min_inner_size(panel::PANEL_SIZE).with_inner_size(panel::PANEL_SIZE).with_decorations(false);
     }
+    #[cfg(target_os = "linux")]
+    if !quiet_run && s0.start_mode == settings::StartMode::Panel {
+        // Start at the smallest supported scale until the first output scale is known.
+        viewport = viewport.with_min_inner_size([300.0, 150.0]).with_inner_size(panel::PANEL_SIZE * 0.8).with_decorations(false);
+    }
     let quiet = screenshot.is_some() || app::UI_TEST.load(std::sync::atomic::Ordering::Relaxed);
     if quiet {
         viewport = viewport.with_active(false);

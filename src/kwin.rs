@@ -183,6 +183,22 @@ pub enum Mode {
     Panel,
 }
 
+/// Hide before egui commits the editor decorations and size. Minimize only
+/// after removing the taskbar target so KWin has no visible task to animate.
+pub fn conceal() {
+    let name = script_name("conceal");
+    let js = format!(r#"for (const w of workspace.windowList()) {{
+        if (w.pid !== {} || !w.normalWindow || !(w.caption === "Snagster" || w.caption.endsWith(" – Snagster"))) continue;
+        w.opacity = 0;
+        w.skipTaskbar = true;
+        w.skipSwitcher = true;
+        w.minimized = true;
+    }}"#, std::process::id());
+    if run(&name, &js).is_ok() {
+        unload(&name);
+    }
+}
+
 /// Wayland cannot unminimize a window, place it, or remove it from the task switcher.
 /// Only change our editor, never a dialog or a recording bar. Run transitions in order.
 #[derive(Default)]
@@ -224,6 +240,16 @@ impl TrayWindow {
             }
             let script = tray_script(std::process::id(), old, mode, native, editor);
             if run(&name, &script).is_ok() {
+                if old == Mode::Tray && mode == Mode::Panel {
+                    // Keep the geometry callback alive through the Wayland configure/ack.
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    // A compositor may constrain the requested size. Never strand an invisible window.
+                    let fallback = format!(r#"for (const w of workspace.windowList()) {{
+                        if (w.pid === {} && w.normalWindow && w.keepAbove && !w.minimized && w.opacity === 0) w.opacity = 1;
+                    }}"#, std::process::id());
+                    unload(&name);
+                    let _ = run(&name, &fallback);
+                }
                 unload(&name);
             }
         });
@@ -244,19 +270,35 @@ fn tray_script(pid: u32, old: Mode, mode: Mode, native: f32, editor: eframe::egu
             w.frameGeometry = {{x:a.x+(a.width-width)/2, y:a.y+(a.height-height)/2, width, height}};
         }}
         if ({hidden}) {{
-            w.minimized = true;
             w.skipTaskbar = true;
             w.skipSwitcher = true;
+            w.minimized = true;
             return;
         }}
-        if ({was_hidden}) {{
-            w.skipTaskbar = false;
-            w.skipSwitcher = false;
-        }}
+        w.skipTaskbar = {panel};
+        w.skipSwitcher = {panel};
+        if (!{panel}) w.opacity = 1;
         if ({panel}) {{
             w.keepAbove = true;
             w.noBorder = true;
             const width = {width}, height = {height};
+            if ({was_hidden}) {{
+                w.opacity = 0;
+                w.minimized = false;
+                let done = false;
+                function reveal() {{
+                    const g = w.frameGeometry;
+                    if (done || w.minimized || Math.abs(g.width-width)>1 || Math.abs(g.height-height)>1) return;
+                    done = true;
+                    w.frameGeometryChanged.disconnect(reveal);
+                    w.opacity = 1;
+                    workspace.activeWindow = w;
+                }}
+                w.frameGeometryChanged.connect(reveal);
+                w.frameGeometry = {{x:a.x+a.width-width-16, y:a.y+a.height-height-16, width, height}};
+                reveal();
+                return;
+            }}
             w.frameGeometry = {{x:a.x+a.width-width-16, y:a.y+a.height-height-16, width, height}};
         }}
         if ({was_hidden} || {panel}) {{

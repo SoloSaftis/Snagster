@@ -2,6 +2,11 @@
 
 What changed for people using Snagster, per version.
 
+## 0.10.14 – 2026-12-21
+
+- KDE Wayland opens the tray panel at its compact size, keeps it out of the taskbar and hides it before restoring editor dimensions.
+- Capture honors the hide-window preference on KDE Wayland.
+
 ## 0.10.13 – 2026-12-21
 
 - Linux Print Screen can grab a frame while recording or streaming. Screenshot work runs separately from video encoding. Screen recordings avoid a full-frame copy on Linux and macOS.

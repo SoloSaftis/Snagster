@@ -66,6 +66,9 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.10.14" date="2026-12-21">
+      <description><p>On KDE Wayland the tray panel opens compact and hides before capture.</p></description>
+    </release>
     <release version="0.10.13" date="2026-12-21">
       <description><p>Open All-in-One from the tray. On KDE Wayland the compact panel fits the screen corner and closes back to the tray.</p></description>
     </release>
