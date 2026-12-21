@@ -5847,7 +5847,7 @@ impl SnagApp {
                     if self.panel_open {
                         self.hide_panel(ctx);
                     } else {
-                        self.settings.panel.tab = 0;
+                        self.settings.panel.tab = 1;
                         self.enter_panel(ctx);
                     }
                 }
@@ -5866,11 +5866,10 @@ impl SnagApp {
                     self.show_window(ctx);
                 }
                 TrayCmd::Settings => {
-                    if self.panel_open {
-                        self.leave_panel(ctx);
-                    }
                     self.settings_open = true;
-                    self.show_window(ctx);
+                    if !self.panel_open {
+                        self.show_window(ctx);
+                    }
                 }
                 TrayCmd::Quit => {
                     self.quitting = true;
@@ -6408,6 +6407,9 @@ impl eframe::App for SnagApp {
         if !self.startup_done {
             use raw_window_handle::{HasDisplayHandle as _, RawDisplayHandle};
             self.native_wayland = matches!(frame.display_handle().map(|d| d.as_raw()), Ok(RawDisplayHandle::Wayland(_)));
+            if self.persist && self.native_wayland && crate::kwin::on_kde() && self.settings.tray_icon {
+                crate::kwin::prepare_tray();
+            }
         }
         if let Err(e) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.logic_body(ctx))) {
             self.recovered(e);

@@ -302,6 +302,8 @@ pub struct Compositor {
     /// Wayland: one screen share per live area (the desktop asks the person once), instead of
     /// a desktop screenshot per frame. A share that couldn't start is retried after a while.
     feeds: std::collections::HashMap<(i32, i32, u32, u32), Result<crate::video::ScreenFeed, Instant>>,
+    #[cfg(test)]
+    test_frame: Option<RgbaImage>,
     /// Where the last frame showed parts of the desktop (for live ink), bottom first.
     pub placed: Vec<crate::ink::Placed>,
     /// Live ink, drawn once per change and kept (see `ink::Layer`).
@@ -412,6 +414,13 @@ impl Compositor {
                         _ => None,
                     };
                     let shown = rect.filter(|r| r.2 > 0 && r.3 > 0).map(|desk| crate::ink::Placed { desk, canvas: (dx, dy, dw, dh) });
+                    #[cfg(test)]
+                    let rect = if let Some(img) = &self.test_frame {
+                        blit_scaled(out, img, dx, dy, dw, dh, false);
+                        None
+                    } else {
+                        rect
+                    };
                     if let Some((x, y, w, h)) = rect
                         && w > 0
                         && h > 0
@@ -1130,7 +1139,8 @@ mod tests {
         let scene = Scene { sounds: Vec::new(), name: "s".into(), items: vec![colour("bg", [0, 0, 80, 255], 0.0, 0.0, 64.0, 64.0), screen, colour("cam", [0, 200, 0, 255], 0.0, 0.0, 8.0, 8.0)] };
         let ink = Snapshot { strokes: vec![ink_line(Space::Canvas, 50.0), ink_line(Space::Desktop, 20.0), ink_line(Space::Desktop, 4.0)], alpha: 1.0 };
         let mut out = RgbaImage::new(64, 64);
-        let mut comp = Compositor::default();
+        // Test placement without starting a desktop share or waiting for a portal.
+        let mut comp = Compositor { test_frame: Some(RgbaImage::new(64, 64)), ..Default::default() };
         comp.draw_with_ink(&scene, &mut out, &ink);
         assert_eq!(out.get_pixel(30, 50).0, [255, 255, 0, 255], "preview ink over the background");
         // Desktop y 20 is canvas y 10 in the half-size area source, only inside its box.

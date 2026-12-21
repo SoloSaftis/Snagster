@@ -2,8 +2,9 @@
 
 What changed for people using Snagster, per version.
 
-## 0.10.14 – 2026-12-21
+## 0.10.15 – 2026-12-21
 
+- The capture panel opens on Image, alongside Video and Stream. Print Screen keeps its capture shortcut.
 - KDE Wayland opens the tray panel at its compact size, keeps it out of the taskbar and hides it before restoring editor dimensions.
 - Capture honors the hide-window preference on KDE Wayland.
 

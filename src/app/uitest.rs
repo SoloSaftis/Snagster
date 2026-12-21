@@ -995,8 +995,8 @@ impl UiTest {
         }
         s.push(once("close dialog", |a, _| a.dialog = None));
         // The capture panel and its tabs.
-        for tab in 0..4u8 {
-            s.push(once(format!("capture panel: tab {}", ["All-in-One", "Image", "Video", "Stream"][tab as usize]), move |a, c| {
+        for tab in 1..=3u8 {
+            s.push(once(format!("capture panel: tab {}", ["Image", "Video", "Stream"][tab as usize - 1]), move |a, c| {
                 if !a.panel_open {
                     a.enter_panel(c);
                 }
@@ -1009,7 +1009,7 @@ impl UiTest {
             a.settings.presets.push(p);
             assert_eq!(a.settings.presets.len(), n + 1);
         }));
-        s.push(once("capture panel: Open Editor", |a, c| {
+        s.push(once("capture panel: Open Snagster", |a, c| {
             a.leave_panel(c);
             assert!(!a.panel_open);
         }));

@@ -10,6 +10,8 @@
 //! without it.
 
 use std::path::PathBuf;
+mod squash;
+pub use squash::start as prepare_tray;
 
 /// The space between the bar and the screen's edges (the panel's side excluded by KWin).
 pub const MARGIN: i32 = 24;

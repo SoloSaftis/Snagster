@@ -165,7 +165,7 @@ pub fn create(s: &Settings, tx: Sender<TrayCmd>, wake: impl Fn() + Send + Sync +
         menu.append(&sub).map_err(|e| e.to_string())?;
     }
     menu.append(&PredefinedMenuItem::separator()).map_err(|e| e.to_string())?;
-    add(&menu, "editor", "Open editor")?;
+    menu.append(&MenuItem::with_id("editor", open_snagster_label(), true, None)).map_err(|e| e.to_string())?;
     add(&menu, "library", "Library")?;
     // "Settings…" in a Mac's menus, as in the app menu.
     add(&menu, "settings", if cfg!(target_os = "macos") { "Settings…" } else { "Settings" })?;
@@ -261,6 +261,10 @@ pub fn add_dot(rgba: &mut [u8], w: u32, h: u32, color: [u8; 4]) {
             }
         }
     }
+}
+
+pub(crate) fn open_snagster_label() -> String {
+    format!("{} Snagster", crate::i18n::t("Open"))
 }
 
 /// A menu text: translated, and on a Mac in Title Case for English.

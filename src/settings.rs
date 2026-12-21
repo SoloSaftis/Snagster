@@ -954,6 +954,8 @@ impl Settings {
     /// Settings from a saved file's text (the defaults when there is none or it can't be read).
     fn from_saved(text: Option<&str>) -> Self {
         let mut s: Settings = text.and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default();
+        // Old profiles used zero for the retired combined panel tab.
+        s.panel.tab = s.panel.tab.clamp(1, 3);
         // Settings saved by an older Snagster may lack newer actions.
         for d in default_bindings() {
             if !s.bindings.iter().any(|b| b.action == d.action) {
@@ -1194,7 +1196,7 @@ pub struct PanelSettings {
 impl Default for PanelSettings {
     fn default() -> Self {
         Self {
-            tab: 0,
+            tab: 1,
             selection: PanelSelection::Region,
             video_selection: PanelSelection::Region,
             effect: None,

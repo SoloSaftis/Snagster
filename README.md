@@ -52,7 +52,9 @@ Flatpak supplies the application libraries and runtime. Your desktop provides gr
 
 ### KDE Plasma shortcuts
 
-Left-click the tray icon to open **All-in-One**. Close the panel with **×** or **Esc**. Right-click the icon for the editor, settings or **Quit**. To keep shortcuts active when closing the editor, enable the tray icon and **Closing the window keeps Snagster running there** in Settings.
+On native KDE Plasma Wayland with the tray enabled, Snagster automatically skips the standard Squash animation for its tray transitions at launch. It briefly reloads the active effect with a Snagster-only exception and removes the temporary files. Existing user overrides, disabled effects, unsupported versions and Flatpak are left alone. Set `SNAGSTER_KEEP_KDE_ANIMATIONS=1` before launch to opt out in a fresh session.
+
+Left-click the tray icon to open **Image**. Choose **Video** to record or **Stream** to broadcast. Close the panel with **×** or **Esc**. Choose **Open Snagster** for the full app. **Settings** opens separately from the compact panel. Right-click the icon for more choices or **Quit**. To keep shortcuts active when closing the editor, enable the tray icon and **Closing the window keeps Snagster running there** in Settings.
 
 For Print Screen to work even after Quit, open **System Settings → Keyboard → Shortcuts** and add a command. Use `/usr/bin/snagster --action AllInOne` for native packages or `flatpak run io.github.SoloSaftis.Snagster --action AllInOne` for Flatpak. Assign **Print Screen** to that command and remove any conflicting Print Screen assignments. This launches Snagster on demand or sends the capture request to the running app.
 

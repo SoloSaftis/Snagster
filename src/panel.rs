@@ -1,5 +1,5 @@
-//! The capture panel: a compact window (opened from the tray icon) with All-in-one, Image and
-//! Video tabs, what to capture, an effect, where to send it, a few switches and a big
+//! The capture panel: a compact window (opened from the tray icon) with Image, Video and
+//! Stream tabs, what to capture, an effect, where to send it, a few switches and a big
 //! Capture button.
 
 use crate::app::{accent, SnagApp};
@@ -66,10 +66,6 @@ fn switch(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
 
 fn tab_icon(p: &egui::Painter, c: Pos2, tab: u8, color: Color32) {
     match tab {
-        0 => {
-            p.circle_stroke(c, 8.0, Stroke::new(2.0, color));
-            p.circle_filled(c, 4.0, color);
-        }
         1 => {
             let r = Rect::from_center_size(c, vec2(18.0, 13.0));
             p.rect_filled(r, CornerRadius::same(3), color);
@@ -106,7 +102,7 @@ impl SnagApp {
             self.hide_panel(&ctx);
             return;
         }
-        let tab = self.settings.panel.tab.min(3);
+        let tab = self.settings.panel.tab.clamp(1, 3);
         let mut go_live = false;
         let mut capture_now = false;
         let mut open_editor = false;
@@ -117,21 +113,22 @@ impl SnagApp {
         let tabs_rect = Rect::from_min_size(full.min, vec2(92.0, full.height() - 44.0));
         let corner = painted_corner(SYSTEM_ROUNDS.load(std::sync::atomic::Ordering::Relaxed));
         ui.painter().rect_filled(tabs_rect, CornerRadius { nw: corner, ne: 0, sw: 0, se: 0 }, pal().bg);
-        let tab_h = tabs_rect.height() / 4.0;
-        for (i, name) in ["All-in-One", "Image", "Video", crate::i18n::t("Stream")].iter().enumerate() {
+        let tab_h = tabs_rect.height() / 3.0;
+        for (i, name) in ["Image", "Video", crate::i18n::t("Stream")].iter().enumerate() {
             let r = Rect::from_min_size(tabs_rect.min + vec2(0.0, i as f32 * tab_h), vec2(92.0, tab_h));
             let resp = ui.interact(r, ui.scope_id().with(("tab", i)), Sense::click());
-            let sel = tab as usize == i;
+            let id = i as u8 + 1;
+            let sel = tab == id;
             if sel {
                 ui.painter().rect_filled(r.shrink(4.0), CornerRadius::same(8), pal().panel_hi);
             } else if resp.hovered() {
                 ui.painter().rect_filled(r.shrink(4.0), CornerRadius::same(8), pal().hover);
             }
             let col = if sel { accent() } else { pal().text };
-            tab_icon(ui.painter(), r.center() - vec2(0.0, 7.0), i as u8, col);
+            tab_icon(ui.painter(), r.center() - vec2(0.0, 7.0), id, col);
             ui.painter().text(r.center() + vec2(0.0, 13.0), Align2::CENTER_CENTER, *name, FontId::new(12.0, crate::fonts::fixed_family()), col);
             if resp.clicked() {
-                self.settings.panel.tab = i as u8;
+                self.settings.panel.tab = id;
             }
         }
 
@@ -146,20 +143,16 @@ impl SnagApp {
                 ui.label(RichText::new(crate::i18n::t("Selection:")).color(pal().strong));
                 ui.horizontal(|ui| {
                     let p = &mut self.settings.panel;
-                    if tab == 0 {
-                        ui.add_enabled(false, egui::Button::new(crate::i18n::t("Area, window, menu or full screen")).min_size(vec2(220.0, 24.0)));
-                    } else {
-                        let list: &[PanelSelection] = if tab == 1 { &PanelSelection::IMAGE } else { &PanelSelection::VIDEO };
-                        let cur = if tab == 1 { &mut p.selection } else { &mut p.video_selection };
-                        if !list.contains(cur) {
-                            *cur = list[0];
-                        }
-                        egui::ComboBox::from_id_salt("p-sel").width(196.0).selected_text(cur.label()).show_ui(ui, |ui| {
-                            for s in list {
-                                ui.selectable_value(cur, *s, s.label());
-                            }
-                        });
+                    let list: &[PanelSelection] = if tab == 1 { &PanelSelection::IMAGE } else { &PanelSelection::VIDEO };
+                    let cur = if tab == 1 { &mut p.selection } else { &mut p.video_selection };
+                    if !list.contains(cur) {
+                        *cur = list[0];
                     }
+                    egui::ComboBox::from_id_salt("p-sel").width(196.0).selected_text(cur.label()).show_ui(ui, |ui| {
+                        for s in list {
+                            ui.selectable_value(cur, *s, s.label());
+                        }
+                    });
                     let fixed = tab == 1 && p.selection == PanelSelection::FixedSize;
                     ui.menu_button("...", |ui| {
                         ui.label(RichText::new(crate::i18n::t("Picking on the screen")).strong());
@@ -310,7 +303,7 @@ impl SnagApp {
             _ => "Capture",
         };
         ui.painter().text(big.center(), Align2::CENTER_CENTER, label, FontId::new(17.0, crate::fonts::fixed_family()), Color32::WHITE);
-        let tip = if tab == 3 { crate::i18n::t("Start or stop the live stream") } else { "Print Screen does the same" };
+        let tip = if tab == 3 { crate::i18n::t("Start or stop the live stream") } else { label };
         if br.on_hover_text(tip).clicked() {
             if tab == 3 {
                 go_live = true;
@@ -355,9 +348,8 @@ impl SnagApp {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button(crate::i18n::t("Settings")).clicked() {
                         self.settings_open = true;
-                        open_editor = true;
                     }
-                    if ui.button(crate::i18n::t("Open editor")).clicked() {
+                    if ui.button(crate::tray::open_snagster_label()).clicked() {
                         open_editor = true;
                     }
                     ui.label(RichText::new(crate::i18n::tr(&self.status)).color(pal().dim).size(11.5));
@@ -448,8 +440,6 @@ impl SnagApp {
                 if ui.small_button(t("Stream settings…")).clicked() {
                     self.settings_open = true;
                     self.settings_tab = crate::app::SettingsTab::Streaming;
-                    let ctx = ui.ctx().clone();
-                    self.leave_panel(&ctx);
                 }
             });
             ui.end_row();
@@ -463,22 +453,21 @@ impl SnagApp {
 
 /// The panel's choices as a preset (`after_copy`: the "copy after capture" switch).
 fn preset_from_panel(p: &PanelSettings, after_copy: bool) -> Preset {
-    let mode = match (p.tab, p.selection) {
-        (0, _) => PresetMode::Area,
-        (_, PanelSelection::Window | PanelSelection::Menu) => PresetMode::Window,
-        (_, PanelSelection::Screen) => PresetMode::Screen,
-        (_, PanelSelection::AllScreens) => PresetMode::AllScreens,
-        (_, PanelSelection::Scrolling | PanelSelection::Panorama) => PresetMode::Scrolling,
-        (_, PanelSelection::Circle) => PresetMode::Circle,
-        (_, PanelSelection::Freehand | PanelSelection::Polygon) => PresetMode::Freehand,
-        (_, PanelSelection::Star) => PresetMode::Star,
-        (_, PanelSelection::Heart) => PresetMode::Heart,
-        (_, PanelSelection::FixedSize) => PresetMode::FixedSize,
+    let mode = match p.selection {
+        PanelSelection::Window | PanelSelection::Menu => PresetMode::Window,
+        PanelSelection::Screen => PresetMode::Screen,
+        PanelSelection::AllScreens => PresetMode::AllScreens,
+        PanelSelection::Scrolling | PanelSelection::Panorama => PresetMode::Scrolling,
+        PanelSelection::Circle => PresetMode::Circle,
+        PanelSelection::Freehand | PanelSelection::Polygon => PresetMode::Freehand,
+        PanelSelection::Star => PresetMode::Star,
+        PanelSelection::Heart => PresetMode::Heart,
+        PanelSelection::FixedSize => PresetMode::FixedSize,
         _ => PresetMode::Area,
     };
     let name = format!(
         "{}{}",
-        if p.tab == 0 { "All-in-one" } else { p.selection.label() },
+        p.selection.label(),
         p.effect.map(|e| format!(" + {}", e.label())).unwrap_or_default()
     );
     Preset {
@@ -523,10 +512,6 @@ impl SnagApp {
             return;
         }
         self.pending_panel = Some((p.effect, p.share));
-        if p.tab == 0 {
-            self.do_action(ctx, Action::AllInOne);
-            return;
-        }
         let pick = |s| CaptureKind::Pick(s, PickPurpose::Capture);
         match p.selection {
             PanelSelection::Region => self.start_capture(ctx, pick(CutShape::Rect)),
@@ -586,11 +571,11 @@ mod tests {
     }
 
     #[test]
-    fn all_in_one_tab_is_an_area_preset() {
+    fn legacy_tab_uses_the_selected_image_preset() {
         let p = PanelSettings { tab: 0, selection: PanelSelection::Star, ..Default::default() };
         let pr = preset_from_panel(&p, false);
-        assert_eq!(pr.mode, PresetMode::Area);
-        assert_eq!(pr.name, "All-in-one");
+        assert_eq!(pr.mode, PresetMode::Star);
+        assert_eq!(pr.name, PanelSelection::Star.label());
     }
 
     #[test]

@@ -529,7 +529,7 @@ pub const SETTINGS: &[SettingKey] = &[
     ko("tray_icon", Kind::Bool, "An icon in the taskbar corner."),
     k("close_to_tray", Kind::Bool, "Closing the window keeps Snagster in the taskbar corner."),
     SettingKey { key: "close_hint_seen", kind: Kind::Bool, who: Who::Person, help: "The one-time notice that Snagster keeps running after its window closes was shown." },
-    k("panel.tab", Kind::Int(0, 2), "The capture panel's tab: 0 image, 1 video, 2 more."),
+    k("panel.tab", Kind::Int(1, 3), "The capture panel's tab: 1 image, 2 video, 3 stream."),
     k("panel.selection", Kind::Choice(&["Region", "Window", "Screen", "AllScreens", "Scrolling", "Panorama", "Menu", "Circle", "Freehand", "Polygon", "Star", "Heart", "FixedSize", "Multi"]), "The capture panel's picture selection."),
     k("panel.video_selection", Kind::Choice(&["Region", "Window", "Screen", "AllScreens", "Scrolling", "Panorama", "Menu", "Circle", "Freehand", "Polygon", "Star", "Heart", "FixedSize", "Multi"]), "The capture panel's video selection."),
     k("panel.effect", Kind::List, "The capture panel's effect (an effect name or null)."),
