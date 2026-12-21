@@ -140,15 +140,14 @@ The app is not signed yet, so you may see a warning once:
 </details>
 
 All versions and what changed: [Releases](https://github.com/SoloSaftis/Snagster/releases).
-After that, Snagster updates itself: **Help → Check for updates**.
+Use **Help → Check for updates** to check GitHub. On native Linux, download the matching package and repeat the install command above. Restart Snagster after installation. Flatpak and Microsoft Store users update through their respective stores or package managers.
 
 ## For AI apps
 
-Snagster speaks MCP, the standard way for AI apps to use tools. **Settings → AI apps** in Snagster shows
-every line below ready to copy, with the right path filled in.
+Snagster speaks MCP, the standard way for AI apps to use tools. Open **Settings → AI apps → Tools** to search by name, category or description. Try `ocr` for text recognition or `read_screen_text` for its full explanation. Open **Connection (MCP)** to copy the setup commands with the right path filled in.
 
 <div align="center">
-<img src="assets/screenshots/ai-apps.png" alt="Settings, AI apps: the lines to copy for Claude Code, Claude Desktop, Cursor, VS Code and other AI apps" width="620">
+<img src="assets/screenshots/ai-apps.png" alt="AI apps search showing the read_screen_text tool and its explanation" width="620">
 </div>
 
 **Apps that start Snagster themselves** (Claude Desktop, Claude Code, Cursor, VS Code, Windsurf, Zed,
