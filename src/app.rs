@@ -1098,7 +1098,7 @@ impl SnagApp {
     pub(crate) fn hide_to_tray(&mut self, ctx: &egui::Context) {
         #[cfg(target_os = "linux")]
         if !self.in_tray && self.persist && self.native_wayland && crate::kwin::on_kde() {
-            crate::kwin::conceal();
+            crate::kwin::conceal(true);
         }
         self.in_tray = true;
         let cmd = if self.native_wayland {
@@ -5923,7 +5923,11 @@ impl SnagApp {
             .or(mons.first());
         // KWin must commit the new client geometry before restoring a hidden editor.
         #[cfg(target_os = "linux")]
-        let staged = self.persist && self.in_tray && self.native_wayland && crate::kwin::on_kde();
+        let staged = self.persist && self.native_wayland && crate::kwin::on_kde();
+        #[cfg(target_os = "linux")]
+        if staged && !self.in_tray && self.normal_size.is_some() {
+            crate::kwin::conceal(false);
+        }
         #[cfg(not(target_os = "linux"))]
         let staged = false;
         ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(vec2(300.0, 150.0)));

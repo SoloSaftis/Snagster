@@ -200,6 +200,8 @@ pub fn create(s: &Settings, tx: Sender<TrayCmd>, wake: impl Fn() + Send + Sync +
         if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e
             && !mac
         {
+            #[cfg(target_os = "linux")]
+            crate::kwin::wake_panel();
             let _ = tx.send(TrayCmd::TogglePanel);
             wake();
         }
