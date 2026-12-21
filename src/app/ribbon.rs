@@ -41,7 +41,7 @@ impl RibbonTab {
         }
     }
 
-    fn title(self) -> &'static str {
+    pub(crate) fn title(self) -> &'static str {
         match self {
             Self::Tools => t("Screenshot"),
             Self::Studio => t("Live"),

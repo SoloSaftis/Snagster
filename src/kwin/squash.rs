@@ -52,6 +52,11 @@ async fn enable(root: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     let Some(js) = filter(&fs::read_to_string(system.join("contents/code/main.js"))?) else { return Ok(()) };
+    let js = if env::var_os("SNAGSTER_KDE_TESTS").is_some() {
+        format!("{js}\nprint('Snagster tray filter active');")
+    } else {
+        js
+    };
     let bus = Connection::session().await?;
     let effects = Proxy::new(&bus, "org.kde.KWin", "/Effects", "org.kde.kwin.Effects").await?;
     let args = &("squash",);

@@ -996,7 +996,7 @@ impl UiTest {
         s.push(once("close dialog", |a, _| a.dialog = None));
         // The capture panel and its tabs.
         for tab in 1..=3u8 {
-            s.push(once(format!("capture panel: tab {}", ["Image", "Video", "Stream"][tab as usize - 1]), move |a, c| {
+            s.push(once(format!("capture panel: tab {}", ["Screenshot", "Record", "Live"][tab as usize - 1]), move |a, c| {
                 if !a.panel_open {
                     a.enter_panel(c);
                 }
@@ -1009,10 +1009,19 @@ impl UiTest {
             a.settings.presets.push(p);
             assert_eq!(a.settings.presets.len(), n + 1);
         }));
-        s.push(once("capture panel: Open Snagster", |a, c| {
-            a.leave_panel(c);
-            assert!(!a.panel_open);
-        }));
+        use super::ribbon::RibbonTab;
+        for (id, tab) in [(3, RibbonTab::Studio), (2, RibbonTab::Record), (1, RibbonTab::Tools)] {
+            s.push(once(format!("capture panel: Open Snagster on {}", tab.title()), move |a, c| {
+                if !a.panel_open {
+                    a.enter_panel(c);
+                }
+                a.settings.panel.tab = id;
+                a.open_snagster(c);
+                assert!(!a.panel_open);
+                assert_eq!(a.x.tab, tab);
+                assert_eq!(a.settings.last_tab, tab.saved());
+            }));
+        }
         s.push(once("View: hide and show panels, customize toolbar", |a, _| {
             a.settings.show_side_panel = false;
             a.settings.show_tray = false;

@@ -5852,12 +5852,7 @@ impl SnagApp {
                     }
                 }
                 TrayCmd::Panel => self.enter_panel(ctx),
-                TrayCmd::Editor => {
-                    if self.panel_open {
-                        self.leave_panel(ctx);
-                    }
-                    self.show_window(ctx);
-                }
+                TrayCmd::Editor => self.open_snagster(ctx),
                 TrayCmd::Library => {
                     if self.panel_open {
                         self.leave_panel(ctx);

@@ -1,8 +1,8 @@
-//! The capture panel: a compact window (opened from the tray icon) with Image, Video and
-//! Stream tabs, what to capture, an effect, where to send it, a few switches and a big
+//! The capture panel: a compact window (opened from the tray icon) with Screenshot, Record and
+//! Live tabs, what to capture, an effect, where to send it, a few switches and a big
 //! Capture button.
 
-use crate::app::{accent, SnagApp};
+use crate::app::{accent, SnagApp, ribbon::RibbonTab};
 use crate::theme::pal;
 use crate::capture::{CaptureKind, CutShape, PickPurpose};
 use crate::effects::Effect;
@@ -87,7 +87,18 @@ fn tab_icon(p: &egui::Painter, c: Pos2, tab: u8, color: Color32) {
     }
 }
 
+const PANEL_TABS: [RibbonTab; 3] = [RibbonTab::Tools, RibbonTab::Record, RibbonTab::Studio];
+
 impl SnagApp {
+    pub(crate) fn open_snagster(&mut self, ctx: &egui::Context) {
+        if self.panel_open {
+            let tab = PANEL_TABS[usize::from(self.settings.panel.tab.clamp(1, 3) - 1)];
+            self.leave_panel(ctx);
+            self.switch_tab(ctx, tab);
+        }
+        self.show_window(ctx);
+    }
+
     pub(crate) fn panel_ui(&mut self, ui: &mut egui::Ui) {
         // The panel is laid out to fixed places: its text keeps its size (see fonts::fixed_family).
         crate::fonts::use_fixed_fonts(ui);
@@ -114,7 +125,7 @@ impl SnagApp {
         let corner = painted_corner(SYSTEM_ROUNDS.load(std::sync::atomic::Ordering::Relaxed));
         ui.painter().rect_filled(tabs_rect, CornerRadius { nw: corner, ne: 0, sw: 0, se: 0 }, pal().bg);
         let tab_h = tabs_rect.height() / 3.0;
-        for (i, name) in ["Image", "Video", crate::i18n::t("Stream")].iter().enumerate() {
+        for (i, destination) in PANEL_TABS.iter().enumerate() {
             let r = Rect::from_min_size(tabs_rect.min + vec2(0.0, i as f32 * tab_h), vec2(92.0, tab_h));
             let resp = ui.interact(r, ui.scope_id().with(("tab", i)), Sense::click());
             let id = i as u8 + 1;
@@ -126,7 +137,7 @@ impl SnagApp {
             }
             let col = if sel { accent() } else { pal().text };
             tab_icon(ui.painter(), r.center() - vec2(0.0, 7.0), id, col);
-            ui.painter().text(r.center() + vec2(0.0, 13.0), Align2::CENTER_CENTER, *name, FontId::new(12.0, crate::fonts::fixed_family()), col);
+            ui.painter().text(r.center() + vec2(0.0, 13.0), Align2::CENTER_CENTER, destination.title(), FontId::new(12.0, crate::fonts::fixed_family()), col);
             if resp.clicked() {
                 self.settings.panel.tab = id;
             }
@@ -376,8 +387,7 @@ impl SnagApp {
         if close {
             self.hide_panel(&ctx);
         } else if open_editor {
-            self.leave_panel(&ctx);
-            self.show_window(&ctx);
+            self.open_snagster(&ctx);
         } else if capture_now {
             self.panel_capture(&ctx);
         } else if go_live {
