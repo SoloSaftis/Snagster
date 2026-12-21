@@ -9,6 +9,10 @@ description: "Capture screenshots, edit images, record video and stream live."
 homepage: https://github.com/SoloSaftis/Snagster
 license: MIT OR Apache-2.0
 contents:
+  - src: dist/tessdata/eng.traineddata
+    dst: /usr/share/snagster/tessdata/eng.traineddata
+  - src: dist/tessdata/nor.traineddata
+    dst: /usr/share/snagster/tessdata/nor.traineddata
   - src: target/release/snagster
     dst: /usr/bin/snagster
     file_info:
@@ -25,8 +29,6 @@ overrides:
   deb:
     depends:
       - tesseract-ocr
-      - tesseract-ocr-eng
-      - tesseract-ocr-nor
       - libc6 (>= 2.39)
       - libstdc++6
       - libgcc-s1
@@ -51,8 +53,6 @@ overrides:
   rpm:
     depends:
       - tesseract
-      - tesseract-langpack-eng
-      - tesseract-langpack-nor
       - glibc >= 2.39
       - libstdc++
       - libgcc
@@ -73,8 +73,6 @@ overrides:
   archlinux:
     depends:
       - tesseract
-      - tesseract-data-eng
-      - tesseract-data-nor
       - glibc>=2.39
       - gcc-libs
       - libpipewire

@@ -38,7 +38,7 @@ pub(super) fn tools() -> Vec<Tool> {
             edits: true,
         },
         Tool { name: "pick_color", description: "The colour of one desktop pixel, as #RRGGBB.", schema: obj(json!({"x": {"type": "number", "description": "Desktop x in pixels."}, "y": {"type": "number", "description": "Desktop y in pixels."}}), &["x", "y"]), edits: false },
-        Tool { name: "read_screen_text", description: "Read the text in a desktop rectangle (Windows or Linux with Tesseract), without changing the current picture. Use read_text instead for the current picture.", schema: obj(area("desktop"), &["x", "y", "width", "height"]), edits: false },
+        Tool { name: "read_screen_text", description: "Read text offline in a desktop rectangle (Windows or Linux with Tesseract), without changing the current picture. Line boxes are in pixels from the top left of the rectangle. Use read_text instead for the current picture.", schema: obj(area("desktop"), &["x", "y", "width", "height"]), edits: false },
         Tool {
             name: "simplify",
             description: "Turn every line of text in the current picture into a plain bar, so it shows the layout without the details (Windows or Linux with Tesseract).",
@@ -125,8 +125,8 @@ pub(super) fn tools() -> Vec<Tool> {
         },
         Tool { name: "list_languages", description: "The 86 languages Snagster's interface speaks: code, English name and own name.", schema: obj(json!({}), &[]), edits: false },
         Tool { name: "set_language", description: "Set Snagster's interface language by code (from list_languages), or \"auto\" for the computer's.", schema: obj(json!({"code": s("A language code from list_languages, e.g. de, ja, pt-BR, or auto for the computer's language.")}), &["code"]), edits: false },
-        Tool { name: "app_info", description: "Snagster's version, system, folders, language, video encoders, sound support and how AI apps can connect.", schema: obj(json!({}), &[]), edits: false },
-        Tool { name: "check_for_update", description: "Ask GitHub whether a newer Snagster is out.", schema: obj(json!({}), &[]), edits: false },
+        Tool { name: "app_info", description: "Snagster's version, system, folders, language, video encoders, text recognition, sound support and how AI apps can connect.", schema: obj(json!({}), &[]), edits: false },
+        Tool { name: "check_for_update", description: "Compare this server with the latest GitHub release and report who manages updates (managed_by is null for self-updating installs). Does not install anything.", schema: obj(json!({}), &[]), edits: false },
         Tool { name: "list_audio_devices", description: "The microphones that can be recorded (ids for record_video's microphone), and whether sound recording works here.", schema: obj(json!({}), &[]), edits: false },
         Tool { name: "open_in_snagster", description: "Open the current picture (with its marks, still editable) in the Snagster window.", schema: obj(json!({}), &[]), edits: false },
         Tool { name: "list_presets", description: "The capture presets the person set up (run one with run_preset).", schema: obj(json!({}), &[]), edits: false },
@@ -1075,7 +1075,7 @@ impl Workspace {
                 let r = rect_arg(a)?;
                 let img = capture::grab_rect(r.min.x as i32, r.min.y as i32, r.width() as u32, r.height() as u32)?;
                 let lines = ocr::recognize(&img)?;
-                Ok(vec![text(ocr::plain_text(&lines))])
+                Ok(self.text_result(&lines, false))
             }
             "redo" => {
                 let next = self.redo.pop().ok_or("nothing to redo")?;
@@ -1323,7 +1323,7 @@ impl Workspace {
                         "gif": true,
                         "studio": true,
                         "guides": ["pdf", "html", "docx", "png"],
-                        "text_recognition": cfg!(windows),
+                        "text_recognition": ocr::available(),
                         "sound_recording": crate::audio::AudioSource::supported(),
                         "active_window_capture": cfg!(windows),
                     },
@@ -1338,7 +1338,7 @@ impl Workspace {
                 let r = crate::update::latest()?;
                 let current = env!("CARGO_PKG_VERSION");
                 let newer = crate::update::is_newer(&r.version, current);
-                Ok(vec![json_text(&json!({"current": current, "latest": r.version, "update_available": newer, "page": r.page}))])
+                Ok(vec![json_text(&json!({"current": current, "latest": r.version, "update_available": newer, "page": r.page, "managed_by": crate::update::managed_by()}))])
             }
             "list_audio_devices" => Ok(vec![json_text(&json!({"sound_recording": crate::audio::AudioSource::supported(), "microphones": crate::audio::microphones()}))]),
             "open_in_snagster" => {
@@ -2148,7 +2148,7 @@ mod tests {
         let (dir, mut ws) = fixed("app-info");
         let r = ws.call("app_info", &json!({})).unwrap();
         let v: Value = serde_json::from_str(r[0]["text"].as_str().unwrap()).unwrap();
-        assert_eq!(v["features"]["text_recognition"], cfg!(windows));
+        assert_eq!(v["features"]["text_recognition"], ocr::available());
         assert_eq!(v["features"]["video_formats"], json!(crate::video::VideoFormat::video_names()));
         let _ = std::fs::remove_dir_all(&dir);
     }

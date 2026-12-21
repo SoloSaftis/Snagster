@@ -29,9 +29,9 @@ run_preset, paste_from_clipboard, combine_images or open_image make the current 
 cut-out shape, and like the window they add the mouse pointer and keep a copy in the library when the settings say so). \
 Then add_mark / update_mark / remove_mark (arrows, boxes, text, callouts, steps, pen, pictures...), blur_area, crop, \
 resize, trim, set_canvas, apply_effect, undo and redo; view_picture shows it; save, quick_save, copy_to_clipboard, \
-library_add or open_in_snagster keep it. Text recognition (Windows or Linux with Tesseract): read_text, read_screen_text, smart_redact, \
+library_add or open_in_snagster keep it. Offline text recognition (Windows or Linux with Tesseract): read_text, read_screen_text, smart_redact, \
 simplify. Recording: record_video (MP4 with H.264 everywhere; HEVC and WMV on Windows; 1-120 frames per second; sound \
-on Windows), record_gif, and Studio scenes (studio_scenes, studio_add_scene, studio_add_source, studio_update_source, \
+on Windows and Linux), record_gif, and Studio scenes (studio_scenes, studio_add_scene, studio_add_source, studio_update_source, \
 studio_record). Guides: make_guide (PDF, web page, Word or one tall picture). Library: library_search, library_tag, \
 library_delete (to the Recycle Bin / Trash; undo_delete brings it back for 2 minutes). Live streaming: stream_services, stream_start (Twitch, YouTube, Kick, Facebook, Restream or any RTMP/RTMPS \
 server; the screen, a window, an area or the Studio scene; the stream key saved in Snagster is used and never shown), \
@@ -586,7 +586,7 @@ fn base_tools() -> Vec<Tool> {
             schema: obj(json!({"effect": {"type": "string", "enum": effect_values(), "description": "The effect, by name (e.g. DropShadow) or by its label in the Effects menu."}}), &["effect"]),
             edits: true,
         },
-        Tool { name: "read_text", description: "Read the text in the current picture (Windows or Linux with Tesseract): all of it, and every line with its box in picture pixels. For text on the screen without capturing use read_screen_text.", schema: obj(json!({}), &[]), edits: false },
+        Tool { name: "read_text", description: "Read text offline in the current picture (Windows or Linux with Tesseract): all of it, and every line with its box in picture pixels. Use read_screen_text to read a screen area without replacing the picture.", schema: obj(json!({}), &[]), edits: false },
         Tool {
             name: "smart_redact",
             description: "Find private details in the current picture and pixelate them (Windows or Linux with Tesseract): emails, phone numbers, card numbers, street addresses, IP addresses and web addresses. Default: the kinds chosen in Snagster's settings (web addresses are off unless switched on).",
@@ -621,7 +621,7 @@ fn base_tools() -> Vec<Tool> {
         },
         Tool {
             name: "record_video",
-            description: "Record the screen under the mouse (or a desktop rectangle, or one monitor) to a video file for some seconds, at 1-120 frames per second, with sound on Windows. Uses the graphics chip's encoder (Intel, AMD or NVIDIA) when there is one. Everything not given comes from Snagster's video settings. Returns the file, its length, frames and the encoder used.",
+            description: "Record the screen under the mouse (or a desktop rectangle, or one monitor) to a video file for some seconds, at 1-120 frames per second, with sound on Windows and Linux. Uses the graphics chip's encoder (Intel, AMD or NVIDIA) when there is one. Everything not given comes from Snagster's video settings. Returns the file, its length, frames and the encoder used.",
             schema: obj(
                 json!({
                     "seconds": n("How long to record, in seconds (1-600)."),
@@ -704,6 +704,7 @@ fn output_schema(name: &str) -> Option<Value> {
         "video_info" => json!({"type": "object", "properties": {"frames": num, "seconds": num, "width": num, "height": num}, "required": ["frames", "seconds", "width", "height"]}),
         "list_audio_devices" => json!({"type": "object", "properties": {"sound_recording": bo, "microphones": {"type": "array", "items": {"type": "object"}}}, "required": ["sound_recording", "microphones"]}),
         "list_sound_programs" => json!({"type": "object", "properties": {"supported": bo, "reason": st, "message": st, "fix": {"type": ["string", "null"]}, "programs": {"type": "array", "items": props(json!({"name": st, "label": st, "playing": bo}))}}, "required": ["supported", "programs"]}),
+        "check_for_update" => json!({"type": "object", "properties": {"current": st, "latest": st, "update_available": bo, "page": st, "managed_by": {"type": ["string", "null"]}}, "required": ["current", "latest", "update_available", "page", "managed_by"]}),
         "app_info" => json!({"type": "object", "properties": {"version": st, "system": st, "architecture": st, "features": {"type": "object"}, "folders": {"type": "object"}}, "required": ["version", "system"]}),
         "studio_scenes" => json!({"type": "object", "properties": {"scenes": {"type": "array", "items": {"type": "object"}}, "current": num, "width": num, "height": num, "fps": num}, "required": ["scenes", "current"]}),
         "library_tag" => json!({"type": "object", "properties": {"path": st, "title": st, "tags": strings}, "required": ["path", "title", "tags"]}),
@@ -962,6 +963,18 @@ fn progress_note(token: &Value, done: f64, total: Option<f64>, message: &str) ->
 }
 
 impl Workspace {
+    /// Both OCR tools return boxes in image-local pixels. Only read_text has a
+    /// second text block with JSON boxes for clients predating structuredContent.
+    fn text_result(&mut self, lines: &[ocr::Line], include_json: bool) -> Vec<Value> {
+        let (plain, list) = text_lines(lines);
+        let mut content = vec![text(&plain)];
+        if include_json {
+            content.push(text(serde_json::to_string(&list).unwrap_or_default()));
+        }
+        self.structured = Some(json!({"text": plain, "lines": list}));
+        content
+    }
+
     /// A workspace that uses (and changes) these settings instead of the saved ones.
     #[cfg(test)]
     pub fn with_settings(s: Settings) -> Workspace {
@@ -1314,11 +1327,8 @@ impl Workspace {
                 Ok(vec![text(format!("{} applied.", e.label()))])
             }
             "read_text" => {
-                let d = self.doc()?.clone();
-                let lines = ocr::recognize(&render::compose(&d))?;
-                let (plain, list) = text_lines(&lines);
-                self.structured = Some(json!({"text": plain, "lines": list}));
-                Ok(vec![text(plain), text(serde_json::to_string(&list).unwrap_or_default())])
+                let lines = ocr::recognize(&render::compose(self.doc()?))?;
+                Ok(self.text_result(&lines, true))
             }
             "smart_redact" => {
                 let d = self.doc()?.clone();
@@ -2338,7 +2348,7 @@ pub(crate) mod fuzzing {
         "open_in_snagster",
         "app_command",
         "save_to_cloud",
-        // Text recognition: the system's OCR (Windows) is slow and is fed pictures, not arguments.
+        // Text recognition: local OCR is slow and is fed pictures, not arguments.
         "read_text",
         "smart_redact",
         "simplify",
@@ -3785,6 +3795,27 @@ mod tests {
         let t = list["tools"].as_array().unwrap().iter().find(|t| t["name"] == "smart_redact").unwrap().clone();
         assert!(t["description"].as_str().unwrap().contains("Windows or Linux with Tesseract"));
         assert_eq!(t["inputSchema"]["properties"]["kinds"]["items"]["enum"], json!(ocr::RedactKinds::NAMES));
+    }
+
+    #[test]
+    fn screen_and_picture_ocr_return_local_boxes_and_preserve_legacy_text() {
+        let mut ws = Workspace::default();
+        let line = ocr::Line {
+            text: "Åse".into(),
+            words: vec![ocr::Word { text: "Åse".into(), rect: Rect::from_min_size(pos2(2., 3.), vec2(25., 14.)) }],
+        };
+        let boxes = json!([{"text": "Åse", "x": 2.0, "y": 3.0, "width": 25.0, "height": 14.0}]);
+        for picture in [false, true] {
+            let content = ws.text_result(std::slice::from_ref(&line), picture);
+            assert_eq!(content[0]["text"], "Åse");
+            assert_eq!(ws.structured.take(), Some(json!({"text": "Åse", "lines": boxes})));
+            assert_eq!(content.len(), if picture { 2 } else { 1 });
+            if picture {
+                assert_eq!(serde_json::from_str::<Value>(content[1]["text"].as_str().unwrap()).unwrap(), boxes);
+            }
+        }
+        ws.text_result(&[], false);
+        assert_eq!(ws.structured, Some(json!({"text": "", "lines": []})));
     }
 
     #[test]

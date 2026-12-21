@@ -66,6 +66,9 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.10.18" date="2026-12-21">
+      <description><p>Improved local text recognition and native Linux update checks.</p></description>
+    </release>
     <release version="0.10.17" date="2026-12-21">
       <description><p>On KDE Wayland the tray panel opens compact and hides before capture.</p></description>
     </release>

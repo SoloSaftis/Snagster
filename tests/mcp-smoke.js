@@ -91,6 +91,11 @@ function stdio() {
         const rv = byName('record_video').inputSchema.properties;
         check(rv.audio && rv.microphone && rv.format.enum[0] === 'mp4', 'record_video takes audio and microphone');
         check(byName('read_text').description.includes('Windows or Linux with Tesseract'), 'text recognition lists Windows and Linux');
+        for (const name of ['read_text', 'read_screen_text']) {
+          check(byName(name).outputSchema.required.join() === 'text,lines', name + ' declares text and boxes');
+        }
+        const update = byName('check_for_update');
+        check(update.annotations.openWorldHint && update.outputSchema.required.includes('managed_by'), 'update check declares network access and update manager');
         const prompts = await call('prompts/list', {});
         check(prompts.result && prompts.result.prompts.length >= 5, 'prompts/list');
         const res = await call('resources/list', {});
@@ -110,6 +115,10 @@ function stdio() {
         check(!info.isError && info.structuredContent && info.structuredContent.version && info.structuredContent.features, 'app_info');
         const open = await tool('open_image', { path: picture });
         check(!open.isError && open.content.some((c) => c.type === 'image'), 'open_image', open.content && open.content[0].text);
+        if (process.platform === 'linux' && info.structuredContent.features.text_recognition) {
+          const read = await tool('read_text');
+          check(!read.isError && read.structuredContent?.text === read.content[0].text && Array.isArray(read.structuredContent?.lines), 'Linux OCR reads the open image offline');
+        }
         const mark = await tool('add_mark', { kind: 'arrow', x: 10, y: 10, x2: 120, y2: 120, color: 'red', heads: 2 });
         check(!mark.isError, 'add_mark');
         const text = await tool('add_mark', { kind: 'text', x: 20, y: 200, text: 'Hello', bold: true, align: 'center' });

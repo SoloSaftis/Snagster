@@ -2,6 +2,11 @@
 
 What changed for people using Snagster, per version.
 
+## 0.10.18 – 2026-12-21
+
+- Faster offline Grab Text for Linux screenshot selections.
+- Check for updates works with native Linux packages.
+
 ## 0.10.17 – 2026-12-21
 
 - Grab Text now reads English and Norwegian locally on Linux. The panel uses a save icon for presets.

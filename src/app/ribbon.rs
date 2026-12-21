@@ -1289,6 +1289,9 @@ impl SnagApp {
             if look::big_tool(ui, ph::DOWNLOAD, if checking { t("Checking…") } else { t("Check for updates") }, t("Ask GitHub whether a newer Snagster is out"), !checking, false).clicked() {
                 self.x.update.check(ui.ctx(), true);
             }
+            if let Some(result) = &self.x.update.check_result {
+                ui.add_sized([160.0, 56.0], egui::Label::new(result).truncate()).on_hover_text(result);
+            }
         });
         look::group(ui, t("Snagster"), |ui| {
             if look::big_tool(ui, ph::ROBOT, t("AI apps"), t("Let Claude, ChatGPT, Cursor and local AI apps use Snagster"), true, false).clicked() {

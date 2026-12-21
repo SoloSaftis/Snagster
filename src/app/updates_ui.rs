@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::i18n::{t, tf};
-use crate::update::Release;
+use crate::update::{NATIVE_LINUX, Release};
 use std::sync::atomic::AtomicU32;
 
 #[derive(Default)]
@@ -12,6 +12,7 @@ pub(crate) struct UpdateUi {
     /// The person asked (so "you're up to date" is worth saying).
     asked: bool,
     found: Option<Release>,
+    pub check_result: Option<String>,
     pub dialog: bool,
     install_rx: Option<Receiver<Result<PathBuf, String>>>,
     progress: Option<Arc<AtomicU32>>,
@@ -42,10 +43,17 @@ impl UpdateUi {
         crate::update::managed_by()
     }
 
-    /// Ask GitHub in the background (not when a package system installs the updates: then
-    /// the person is told where updates come from).
+    pub fn native(&self) -> bool {
+        self.managed() == Some(NATIVE_LINUX)
+    }
+
+    /// Store and sandbox installs defer to their software center.
     pub fn check(&mut self, ctx: &egui::Context, asked: bool) {
-        if self.managed().is_some() {
+        self.check_with(ctx, asked, crate::update::latest);
+    }
+
+    fn check_with(&mut self, ctx: &egui::Context, asked: bool, latest: fn() -> Result<Release, String>) {
+        if self.managed().is_some() && !(asked && self.native()) {
             self.managed_asked |= asked;
             ctx.request_repaint();
             return;
@@ -53,14 +61,19 @@ impl UpdateUi {
         if self.check_rx.is_some() {
             return;
         }
+        self.check_result = None;
         self.asked = asked;
         let (tx, rx) = channel();
         let ctx = ctx.clone();
-        let _ = std::thread::Builder::new().name("snagster-update-check".into()).spawn(move || {
-            let _ = tx.send(crate::update::latest());
+        let worker = std::thread::Builder::new().name("snagster-update-check".into()).spawn(move || {
+            let _ = tx.send(latest());
             ctx.request_repaint();
         });
-        self.check_rx = Some(rx);
+        if let Err(e) = worker {
+            self.check_result = asked.then(|| tf("Couldn't check for updates: {e}", &[("e", &e.to_string())]));
+        } else {
+            self.check_rx = Some(rx);
+        }
     }
 }
 
@@ -72,14 +85,14 @@ pub(crate) fn managed_note(who: &str) -> String {
 impl SnagApp {
     /// Once a day at start (unless turned off), and the answers to checks.
     pub(crate) fn poll_updates(&mut self, ctx: &egui::Context) {
-        if let Some(who) = self.x.update.managed() {
+        if let Some(who) = self.x.update.managed().filter(|_| !self.x.update.native()) {
             if std::mem::take(&mut self.x.update.managed_asked) {
                 self.status = managed_note(who);
             }
             return;
         }
         let now = chrono::Utc::now().timestamp();
-        if self.persist && self.settings.update_check && now - self.settings.update_checked_at > 24 * 3600 && !UI_TEST.load(Ordering::Relaxed) {
+        if self.persist && !self.x.update.native() && self.settings.update_check && now - self.settings.update_checked_at > 24 * 3600 && !UI_TEST.load(Ordering::Relaxed) {
             self.settings.update_checked_at = now;
             self.x.update.check(ctx, false);
         }
@@ -105,6 +118,9 @@ impl SnagApp {
                         self.status = tf("Couldn't check for updates: {e}", &[("e", &e)]);
                     }
                 }
+            }
+            if asked {
+                self.x.update.check_result = Some(self.status.clone());
             }
         }
         if let Some(rx) = &self.x.update.install_rx
@@ -136,12 +152,13 @@ impl SnagApp {
             self.x.update.dialog = false;
             return;
         };
+        let native = self.x.update.native();
         let mut open = true;
         crate::windows::own_window(ctx, crate::windows::Win { key: "update", title: t("A new Snagster"), size: vec2(480.0, 320.0), resizable: false }, &mut open, |ui| {
                 ui.label(RichText::new(tf("Snagster {new} is out. You have {old}.", &[("new", &rel.version), ("old", env!("CARGO_PKG_VERSION"))])).size(15.0).strong());
                 ui.add_space(6.0);
                 if !rel.notes.trim().is_empty() {
-                    egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
+                    egui::ScrollArea::vertical().max_height(if native { 140.0 } else { 200.0 }).show(ui, |ui| {
                         // The first part of the release notes, without links and markup clutter.
                         let notes: String = rel.notes.lines().filter(|l| !l.contains("](http") && !l.starts_with('|')).take(30).collect::<Vec<_>>().join("\n");
                         ui.label(RichText::new(notes).color(pal().dim));
@@ -154,10 +171,17 @@ impl SnagApp {
                 } else if let Some(m) = &self.x.update.message {
                     ui.label(RichText::new(m).color(pal().err));
                 }
-                ui.horizontal(|ui| {
+                if native {
+                    ui.label(t("Download the package for your distribution, verify it against SHA256SUMS on the release page, then install it with your package manager and restart Snagster."));
+                }
+                ui.horizontal_wrapped(|ui| {
                     let busy = self.x.update.install_rx.is_some();
                     let can = rel.asset.is_some();
-                    if ui
+                    if native {
+                        if let Some((name, url, _)) = &rel.asset {
+                            ui.hyperlink_to(name, url);
+                        }
+                    } else if ui
                         .add_enabled(!busy && can, egui::Button::new(RichText::new(t("Update now")).strong().color(pal().on_accent)).fill(pal().accent))
                         .on_hover_text(t("Download it, put it in place of this version and start it"))
                         .clicked()
@@ -190,7 +214,7 @@ impl SnagApp {
                         self.x.update.dialog = false;
                     }
                 });
-                if !rel.asset.is_some() {
+                if rel.asset.is_none() {
                     ui.label(RichText::new(t("This release has no download for this kind of computer; get it from the release page.")).color(pal().dim));
                 }
             });
@@ -264,6 +288,25 @@ mod tests {
         assert_eq!(quiet.status, before);
         let asked = answered(Err("offline".into()), true);
         assert!(asked.status.contains("offline"));
+    }
+
+    #[test]
+    fn native_linux_only_checks_on_request_and_reports_the_answer() {
+        let mut a = SnagApp::blank(Settings::default(), false, None);
+        a.x.update.test_managed = Some(NATIVE_LINUX);
+        let ctx = egui::Context::default();
+        a.x.update.check_with(&ctx, false, || panic!("unexpected daily check"));
+        assert!(!a.x.update.checking());
+        a.x.update.check_with(&ctx, true, || Ok(release("999.0.0")));
+        assert!(a.x.update.checking());
+        let start = std::time::Instant::now();
+        while a.x.update.checking() {
+            a.poll_updates(&ctx);
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::yield_now();
+        }
+        assert!(a.x.update.dialog);
+        assert!(a.x.update.check_result.unwrap().contains("999.0.0"));
     }
 
     #[test]

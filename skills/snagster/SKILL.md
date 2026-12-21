@@ -53,6 +53,7 @@ Where the program is:
 | Windows portable zip | `C:\path\to\Snagster\Snagster.exe` |
 | Windows (MSIX / Store) | `snagster` (the app's command alias) |
 | macOS | `/Applications/Snagster.app/Contents/MacOS/snagster` |
+| Linux native package | `/usr/bin/snagster` |
 | Linux AppImage / tar.gz | `/path/to/Snagster-linux-x86_64.AppImage` or `/path/to/Snagster/Snagster` |
 | Linux Flatpak | command `flatpak`, args `["run", "io.github.SoloSaftis.Snagster", "--mcp"]` |
 
@@ -118,7 +119,7 @@ recognition, sound recording, encoders) and its folders.
 **Hide private details before sharing**
 
 1. `capture_window` `{"title": "Mail"}`
-2. `smart_redact` (Windows; finds emails, phone and card numbers, addresses, IP addresses)
+2. `smart_redact` (finds emails, phone and card numbers, addresses, IP addresses)
 3. `view_picture`; `blur_area` `{"x": ..., "y": ..., "width": ..., "height": ..., "mode": "pixelate"}`
    anything still visible
 4. `copy_to_clipboard`
@@ -126,7 +127,10 @@ recognition, sound recording, encoders) and its folders.
 **Read text on the screen**
 
 - `read_screen_text` `{"x": 0, "y": 0, "width": 800, "height": 600}` (no capture kept), or
-  `read_text` for the current picture. Windows only.
+  `read_text` for the current picture. Both return `structuredContent.text` and `lines`. Each
+  line has text and a box in pixels relative to the top left of the selected area or picture.
+- Check `app_info.features.text_recognition` first. Grab Text runs offline on Windows and Linux.
+  The Linux MCPB needs Tesseract on the server's PATH and English or Norwegian language data.
 
 **Record a short video or GIF**
 
@@ -174,8 +178,10 @@ something (`destructiveHint`) and which reach outside this computer (`openWorldH
 - `app_command` presses real buttons in the person's window; `list_commands` gives each
   command's risk. Commands that print, email or install an update open a dialog and leave the
   decision to the person.
-- Text recognition (`read_text`, `read_screen_text`, `smart_redact`, `simplify`) and sound in
-  recordings work on Windows. On Wayland the desktop may ask the person to choose a screen.
+- `smart_redact` and `simplify` use the same local recognition as Grab Text. Sound in MP4
+  recordings works on Windows and Linux. Wayland may ask the person to choose a screen.
+- `check_for_update` compares the running server with the latest GitHub release. It reports
+  the release page and the name of the package manager handling updates. It installs nothing.
 
 ## Prompts and resources
 

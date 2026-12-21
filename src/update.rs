@@ -73,19 +73,32 @@ fn asset_name_for(os: &str, app_image: bool, packaged: bool) -> &'static str {
     }
 }
 
-/// The package system that installs new versions when Snagster didn't install itself: inside a
-/// Flatpak (Flathub or our own) or a Snap the files are read-only and updates come from there, so
-/// Snagster doesn't download any. `None`: Snagster updates itself.
+pub const NATIVE_LINUX: &str = "your Linux package manager";
+
+/// Native packages can check GitHub on request but must never replace /usr/bin/snagster.
 pub fn managed_by() -> Option<&'static str> {
-    // DEB, RPM and pacman own this path. Never replace their files with a portable update.
+    let manager = managed_by_from(std::env::var_os("FLATPAK_ID").is_some() || Path::new("/.flatpak-info").exists(), std::env::var_os("SNAP").is_some(), crate::packaged::from_store());
     #[cfg(target_os = "linux")]
-    {
+    if manager.is_none() {
         static NATIVE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         if *NATIVE.get_or_init(|| std::env::current_exe().is_ok_and(|p| p == Path::new("/usr/bin/snagster"))) {
-            return Some("your Linux package manager");
+            return Some(NATIVE_LINUX);
         }
     }
-    managed_by_from(std::env::var_os("FLATPAK_ID").is_some() || Path::new("/.flatpak-info").exists(), std::env::var_os("SNAP").is_some(), crate::packaged::from_store())
+    manager
+}
+
+/// Match the release workflow's package names. Prefer the distribution over its ancestors.
+fn native_asset(os_release: &str) -> Option<&'static str> {
+    ["ID=", "ID_LIKE="].into_iter().find_map(|key| {
+        let value = os_release.lines().find_map(|line| line.strip_prefix(key))?;
+        value.trim().trim_matches(['"', '\'']).split_whitespace().find_map(|id| match id {
+            "debian" | "ubuntu" | "linuxmint" => Some("Snagster-linux-x86_64.deb"),
+            "fedora" | "rhel" | "centos" | "suse" | "opensuse" => Some("Snagster-linux-x86_64.rpm"),
+            "arch" | "archlinux" | "manjaro" => Some("Snagster-linux-x86_64.pkg.tar.zst"),
+            _ => None,
+        })
+    })
 }
 
 fn managed_by_from(flatpak: bool, snap: bool, store: bool) -> Option<&'static str> {
@@ -138,6 +151,13 @@ pub fn latest() -> Result<Release, String> {
         Err(e) => return Err(format!("Couldn't reach GitHub: {e}")),
     };
     let r: ApiRelease = resp.body_mut().read_json().map_err(|e| format!("GitHub's answer couldn't be read: {e}"))?;
+    if managed_by() == Some(NATIVE_LINUX) {
+        let distro = std::fs::read_to_string("/etc/os-release").or_else(|_| std::fs::read_to_string("/usr/lib/os-release")).unwrap_or_default();
+        let want = native_asset(&distro).filter(|_| cfg!(target_arch = "x86_64"));
+        let mut release = release_from(r, want.unwrap_or_default())?;
+        release.asset = release.asset.filter(|(name, url, _)| Some(name.as_str()) == want && from_github(url).is_ok());
+        return Ok(release);
+    }
     release_from(r, asset_name())
 }
 
@@ -323,7 +343,7 @@ fn swap(target: &Path, new: &Path) -> Result<(), String> {
 /// Remove what an earlier update left behind (the previous version's file). An installed
 /// package's folder is read-only and Windows tidies it, so nothing is touched there.
 pub fn clean_up() {
-    if crate::packaged::is_packaged() {
+    if crate::packaged::is_packaged() || managed_by().is_some() {
         return;
     }
     if let Ok(exe) = std::env::current_exe() {
@@ -335,6 +355,9 @@ pub fn clean_up() {
 
 /// Download and install `release`, returning the program to start next.
 pub fn install(release: &Release, progress: &dyn Fn(f32)) -> Result<PathBuf, String> {
+    if let Some(manager) = managed_by() {
+        return Err(format!("Use {manager} to install updates."));
+    }
     let (name, url, size) = release.asset.clone().ok_or("There's no download for this kind of computer in that release.")?;
     let sums_url = release.sums.as_deref().ok_or(format!(
         "That release has no {SUMS_NAME} file, so the download can't be checked; nothing was installed. Download it from the release page instead."
@@ -481,6 +504,15 @@ mod tests {
         assert_eq!(managed_by_from(false, false, false), None);
         // Installed from the Microsoft Store: the Store updates it, Snagster doesn't download.
         assert_eq!(managed_by_from(false, false, true), Some("the Microsoft Store"));
+    }
+
+    #[test]
+    fn native_packages_match_linux_distributions() {
+        assert_eq!(native_asset("ID=ubuntu"), Some("Snagster-linux-x86_64.deb"));
+        assert_eq!(native_asset("ID=pop\nID_LIKE=\"ubuntu debian\""), Some("Snagster-linux-x86_64.deb"));
+        assert_eq!(native_asset("ID=rocky\nID_LIKE='rhel centos fedora'"), Some("Snagster-linux-x86_64.rpm"));
+        assert_eq!(native_asset("ID_LIKE=arch"), Some("Snagster-linux-x86_64.pkg.tar.zst"));
+        assert_eq!(native_asset("ID=alpine"), None);
     }
 
     #[test]

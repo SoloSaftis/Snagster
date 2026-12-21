@@ -24,8 +24,8 @@ const REPO = 'https://github.com/SoloSaftis/Snagster';
 // What each system's bundle is called and holds. The registry only takes an MCPB whose file
 // name (or repository name) contains "mcp".
 const SYSTEMS = {
-  windows: { file: 'Snagster-mcp-windows-x64.mcpb', platform: 'win32', exe: 'Snagster.exe' },
-  linux: { file: 'Snagster-mcp-linux-x86_64.mcpb', platform: 'linux', exe: 'snagster' },
+  windows: { file: 'Snagster-mcp-windows-x64.mcpb', platform: 'win32', exe: 'Snagster.exe', note: ' Offline text recognition uses Windows OCR.' },
+  linux: { file: 'Snagster-mcp-linux-x86_64.mcpb', platform: 'linux', exe: 'snagster', note: ' Offline text recognition requires Tesseract with English or Norwegian language data.' },
   macos: { file: 'Snagster-mcp-macos-arm64.mcpb', platform: 'darwin', exe: 'snagster', note: ' This bundle is for Macs with Apple silicon (M1 or newer).' },
 };
 
@@ -184,8 +184,8 @@ function manifest(system, version, tools) {
     description: server.description,
     long_description:
       'Snagster captures the screen, a window, an area or a scrolling page; marks pictures up with arrows, boxes, text and steps; ' +
-      'hides private details; reads text; records videos and GIFs; makes step-by-step guides; runs Studio scenes, a replay buffer ' +
-      'and live streams. Free and open source (MIT or Apache-2.0); everything runs on this computer.' +
+      'hides private details; records videos and GIFs; makes step-by-step guides; runs Studio scenes, a replay buffer ' +
+      'and live streams. Free and open source (MIT or Apache-2.0).' +
       (s.note || ''),
     author: { name: 'SoloSaftis', url: 'https://github.com/SoloSaftis' },
     repository: { type: 'git', url: REPO },
@@ -321,6 +321,7 @@ async function selfTest() {
       assert(files['icon.png'] && files['LICENSE-MIT'] && files['LICENSE-APACHE'], `${system} has the icon and licenses`);
       assert(m.tools.length === 50, `${system} lists the tools`);
       assert(s.file.toLowerCase().includes('mcp'), `${system} file name has mcp, as the registry wants`);
+      assert(system !== 'linux' || m.long_description.includes('Tesseract'), 'the Linux bundle explains the OCR requirement');
       assert(system !== 'macos' || m.long_description.includes('Apple silicon'), 'the Mac bundle says it needs Apple silicon');
     }
     let wrongOs = false;

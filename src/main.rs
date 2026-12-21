@@ -122,6 +122,11 @@ pub fn icon_sized(n: u32) -> egui::IconData {
 
 fn main() -> eframe::Result {
     let all: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(target_os = "linux")]
+    if all == ["--ocr-worker"] {
+        let _ = ocr::serve();
+        return Ok(());
+    }
     // AI apps: `snagster --mcp` talks MCP over stdin/stdout.
     install_crash_log();
     let s0 = settings::Settings::load(false);

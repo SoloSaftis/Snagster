@@ -1,26 +1,70 @@
 //! Native Linux and Flatpak use local Tesseract. Keep the pixels off disk.
+mod worker;
+pub(crate) use worker::serve;
 use super::{Line, Word};
 use eframe::egui::{Rect, pos2};
 use image::RgbaImage;
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-pub(super) fn recognize(img: &RgbaImage) -> Result<Vec<Line>, String> {
-    let (w, h) = img.dimensions();
-    if w == 0 || h == 0 {
-        return Err("Select a non-empty area to read.".into());
+// Keep small fonts legible without multiplying the memory cost of a full screen.
+fn selection_scale(w: u32, h: u32) -> u32 {
+    match u64::from(w) * u64::from(h) {
+        0..=500_000 if w <= 2048 && h <= 2048 => 3,
+        _ if w <= 2048 && h <= 1024 => 2,
+        _ => 1,
+    }
+}
+
+fn engine() -> Result<(Command, &'static str), String> {
+    let mut cmd = Command::new("tesseract");
+    // The native packages ship the same compact LSTM models as the Flatpak.
+    // Portable installations may supply a different language directory.
+    if std::env::var_os("TESSDATA_PREFIX").is_none()
+        && let Ok(exe) = std::env::current_exe()
+        && let Some(prefix) = exe.parent().and_then(std::path::Path::parent)
+    {
+        let dir = prefix.join("share/snagster/tessdata");
+        if dir.join("eng.traineddata").is_file() && dir.join("nor.traineddata").is_file() {
+            cmd.env("TESSDATA_PREFIX", dir);
+            return Ok((cmd, "nor+eng"));
+        }
     }
     let languages = Command::new("tesseract").arg("--list-langs").output()
         .map_err(|_| "Install Tesseract and English language data to use Grab Text.")?;
     let available = String::from_utf8_lossy(&languages.stdout);
     let has = |name: &str| available.lines().any(|l| l.trim() == name);
     let lang = match (has("eng"), has("nor")) {
-        (true, true) => "eng+nor",
+        (true, true) => "nor+eng",
         (true, false) => "eng",
         (false, true) => "nor",
         _ => return Err("Install Tesseract English or Norwegian language data to use Grab Text.".into()),
     };
-    let scale = if w <= 2048 && h <= 1024 { 2 } else { 1 };
+    Ok((cmd, lang))
+}
+
+pub(super) fn available() -> bool {
+    engine().is_ok_and(|(mut command, _)| {
+        command.arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+    })
+}
+
+#[test]
+fn scaling_is_bounded_for_large_selections() {
+    assert_eq!(selection_scale(640, 80), 3);
+    assert_eq!(selection_scale(900, 400), 3);
+    assert_eq!(selection_scale(1280, 720), 2);
+    assert_eq!(selection_scale(3840, 2160), 1);
+    assert_eq!(selection_scale(u32::MAX, 1), 1);
+}
+
+pub(super) fn recognize(img: &RgbaImage) -> Result<Vec<Line>, String> {
+    let (w, h) = img.dimensions();
+    if w == 0 || h == 0 {
+        return Err("Select a non-empty area to read.".into());
+    }
+    let (mut engine, lang) = engine()?;
+    let scale = selection_scale(w, h);
     let mut gray = image::imageops::grayscale(img);
     if scale > 1 {
         gray = image::imageops::resize(&gray, w * scale, h * scale, image::imageops::FilterType::CatmullRom);
@@ -30,8 +74,13 @@ pub(super) fn recognize(img: &RgbaImage) -> Result<Vec<Line>, String> {
     if dark {
         image::imageops::invert(&mut gray);
     }
-    let mut child = Command::new("tesseract")
-        .args(["stdin", "stdout", "-l", lang, "--psm", "6", "-c", "tessedit_create_tsv=1"])
+    if let Some((_, Some(path))) = engine.get_envs().find(|(key, _)| *key == "TESSDATA_PREFIX")
+        && let Some(tsv) = worker::read(&gray, std::path::Path::new(path))
+    {
+        return Ok(lines(&tsv, w, h, scale));
+    }
+    let mut child = engine
+        .args(["stdin", "stdout", "-l", lang, "--oem", "1", "--psm", "6", "-c", "tessedit_create_tsv=1"])
         .env("OMP_THREAD_LIMIT", "2")
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
         .spawn().map_err(|e| format!("Could not start Tesseract: {e}"))?;

@@ -9,8 +9,17 @@ use image::RgbaImage;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
+pub(crate) use linux::serve;
+#[cfg(target_os = "linux")]
 pub fn recognize(img: &RgbaImage) -> Result<Vec<Line>, String> {
     linux::recognize(img)
+}
+
+pub fn available() -> bool {
+    #[cfg(target_os = "linux")]
+    { linux::available() }
+    #[cfg(not(target_os = "linux"))]
+    { cfg!(windows) }
 }
 
 pub struct Word {
