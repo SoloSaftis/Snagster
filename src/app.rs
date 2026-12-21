@@ -1777,7 +1777,10 @@ impl SnagApp {
                 if text.trim().is_empty() {
                     self.status = "No text was found there.".into();
                 } else {
-                    ctx.copy_text(text.clone());
+                    // Keep the normal UI test from replacing the user's clipboard.
+                    if self.ui_test.is_none() || std::env::var_os("SNAGSTER_TEST_CLIPBOARD").is_some() {
+                        ctx.copy_text(text.clone());
+                    }
                     self.status = crate::i18n::tf("Read {count} lines of text; they're copied to the clipboard.", &[("count", &lines.len().to_string())]);
                     self.grabbed_text = Some(text);
                 }

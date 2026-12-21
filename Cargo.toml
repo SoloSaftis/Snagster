@@ -13,7 +13,7 @@ ab_glyph = "0.2.32"
 arboard = "3.7.0"
 base64 = "0.22"
 chrono = "0.4.45"
-eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "default_fonts", "glow", "x11", "wayland"] }
+eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "x11", "wayland"] }
 egui = { version = "0.37.0", features = ["serde"] }
 epaint_default_fonts = { version = "0.37.0", features = ["monochrome_emoji_fonts"] }
 gif = "0.14"
