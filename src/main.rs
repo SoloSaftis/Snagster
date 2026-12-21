@@ -472,7 +472,8 @@ fn main() -> eframe::Result {
         .with_min_inner_size(app::MIN_SIZE)
         .with_icon(icon());
     if app::START_PANEL.load(std::sync::atomic::Ordering::Relaxed) {
-        viewport = viewport.with_min_inner_size(panel::PANEL_SIZE).with_inner_size(panel::PANEL_SIZE).with_decorations(false);
+        let size = window_size.map(egui::Vec2::from).unwrap_or(panel::PANEL_SIZE);
+        viewport = viewport.with_min_inner_size(size).with_inner_size(size).with_decorations(false);
     }
     #[cfg(target_os = "linux")]
     if !quiet_run && s0.start_mode == settings::StartMode::Panel {

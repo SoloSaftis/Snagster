@@ -11,9 +11,9 @@ use eframe::egui::{self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Rich
 
 pub const PANEL_SIZE: Vec2 = Vec2::new(780.0, 236.0);
 
-/// Keep the panel legible at 1x. On scaled Linux displays reduce the whole
-/// layout together, including hit targets, without shrinking the editor.
-pub fn compact_zoom(native: f32) -> f32 {
+/// Shrink the panel footprint on scaled Linux displays. Menus and fonts
+/// retain the same pixels per point as the rest of the application.
+pub fn compact_scale(native: f32) -> f32 {
     if cfg!(target_os = "linux") { (1.15 / native.max(1.0)).clamp(0.8, 1.0) } else { 1.0 }
 }
 
@@ -104,6 +104,18 @@ impl SnagApp {
         crate::fonts::use_fixed_fonts(ui);
         let ctx = ui.ctx().clone();
         let full = ui.max_rect();
+        let compact = full.width() < 740.0;
+        let footer = if compact { 38.0 } else { 44.0 };
+        let tabs = if compact { 86.0 } else { 92.0 };
+        let controls = if compact { 172.0 } else { 200.0 };
+        let action_width = if compact { 100.0 } else { 120.0 };
+        let switches = full.right() - action_width - controls - 8.0;
+        let left = full.left() + tabs + if compact { 9.0 } else { 16.0 };
+        let fields = (switches - left - 85.0).clamp(152.0, 230.0);
+        let gap = if compact { 7.0 } else { 14.0 };
+        // Leave room for a button and the popup frame. Tall lists scroll.
+        let popup = (full.height() - 58.0).max(80.0);
+        ui.spacing_mut().combo_height = popup;
         // Drag the panel by any empty spot.
         let bg = ui.interact(full, ui.scope_id().with("panel-bg"), Sense::click_and_drag());
         if bg.drag_started() {
@@ -121,12 +133,12 @@ impl SnagApp {
         let mut close = false;
 
         // ---- left: tabs ----
-        let tabs_rect = Rect::from_min_size(full.min, vec2(92.0, full.height() - 44.0));
+        let tabs_rect = Rect::from_min_size(full.min, vec2(tabs, full.height() - footer));
         let corner = painted_corner(SYSTEM_ROUNDS.load(std::sync::atomic::Ordering::Relaxed));
         ui.painter().rect_filled(tabs_rect, CornerRadius { nw: corner, ne: 0, sw: 0, se: 0 }, pal().bg);
         let tab_h = tabs_rect.height() / 3.0;
         for (i, destination) in PANEL_TABS.iter().enumerate() {
-            let r = Rect::from_min_size(tabs_rect.min + vec2(0.0, i as f32 * tab_h), vec2(92.0, tab_h));
+            let r = Rect::from_min_size(tabs_rect.min + vec2(0.0, i as f32 * tab_h), vec2(tabs, tab_h));
             let resp = ui.interact(r, ui.scope_id().with(("tab", i)), Sense::click());
             let id = i as u8 + 1;
             let sel = tab == id;
@@ -135,7 +147,11 @@ impl SnagApp {
             } else if resp.hovered() {
                 ui.painter().rect_filled(r.shrink(4.0), CornerRadius::same(8), pal().hover);
             }
-            let col = if sel { accent() } else { pal().text };
+            let col = if sel { pal().strong } else { pal().text };
+            if sel {
+                let marker = Rect::from_center_size(pos2(r.left() + 6.0, r.center().y), vec2(3.0, tab_h * 0.55));
+                ui.painter().rect_filled(marker, CornerRadius::same(2), accent());
+            }
             tab_icon(ui.painter(), r.center() - vec2(0.0, 7.0), id, col);
             ui.painter().text(r.center() + vec2(0.0, 13.0), Align2::CENTER_CENTER, destination.title(), FontId::new(12.0, crate::fonts::fixed_family()), col);
             if resp.clicked() {
@@ -144,14 +160,15 @@ impl SnagApp {
         }
 
         // ---- middle: what, effect, where ----
-        let mid = Rect::from_min_size(full.min + vec2(108.0, 18.0), vec2(330.0, 150.0));
+        let mid = Rect::from_min_max(pos2(left, full.top() + gap + 4.0), pos2(switches - 6.0, full.bottom() - footer));
+        let mut centers = [mid.top() + 12.0, mid.top() + 38.0 + gap];
         ui.scope_builder(egui::UiBuilder::new().max_rect(mid), |ui| {
             if tab == 3 {
-                self.panel_stream_grid(ui);
+                self.panel_stream_grid(ui, fields, gap);
                 return;
             }
-            egui::Grid::new("panel-grid").num_columns(2).spacing(vec2(14.0, 14.0)).show(ui, |ui| {
-                ui.label(RichText::new(crate::i18n::t("Selection:")).color(pal().strong));
+            egui::Grid::new("panel-grid").num_columns(2).spacing(vec2(gap, gap + 2.0)).show(ui, |ui| {
+                centers[0] = ui.label(RichText::new(crate::i18n::t("Selection:")).color(pal().strong)).rect.center().y;
                 ui.horizontal(|ui| {
                     let p = &mut self.settings.panel;
                     let list: &[PanelSelection] = if tab == 1 { &PanelSelection::IMAGE } else { &PanelSelection::VIDEO };
@@ -159,36 +176,38 @@ impl SnagApp {
                     if !list.contains(cur) {
                         *cur = list[0];
                     }
-                    egui::ComboBox::from_id_salt("p-sel").width(196.0).selected_text(cur.label()).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt("p-sel").width(fields - 34.0).truncate().selected_text(cur.label()).show_ui(ui, |ui| {
                         for s in list {
                             ui.selectable_value(cur, *s, s.label());
                         }
                     });
                     let fixed = tab == 1 && p.selection == PanelSelection::FixedSize;
                     ui.menu_button("...", |ui| {
-                        ui.label(RichText::new(crate::i18n::t("Picking on the screen")).strong());
-                        ui.checkbox(&mut self.settings.detect_objects, crate::i18n::t("Snap to buttons and menus"));
-                        ui.checkbox(&mut self.settings.show_magnifier, crate::i18n::t("Magnifier"));
-                        ui.checkbox(&mut self.settings.show_crosshair, crate::i18n::t("Crosshair"));
-                        if fixed {
-                            ui.separator();
-                            ui.horizontal(|ui| {
-                                ui.label(crate::i18n::t("Size"));
-                                ui.add(egui::DragValue::new(&mut self.settings.panel.fixed_w).range(16..=8000));
-                                ui.label("x");
-                                ui.add(egui::DragValue::new(&mut self.settings.panel.fixed_h).range(16..=8000));
-                            });
-                        }
-                        if tab == 2 {
-                            ui.separator();
-                            if self.settings.rec_format == crate::video::VideoFormat::Gif {
-                                ui.add(egui::Slider::new(&mut self.settings.gif_fps, 2..=30).text("frames per second"));
-                                ui.add(egui::Slider::new(&mut self.settings.gif_max_s, 5..=300).suffix(" s").text("longest"));
-                            } else {
-                                ui.add(egui::Slider::new(&mut self.settings.video_fps, 1..=120).text("frames per second"));
-                                ui.checkbox(&mut self.settings.video_hardware, crate::i18n::t("Use the graphics chip to encode"));
+                        egui::ScrollArea::vertical().max_height(full.height() - 28.0).show(ui, |ui| {
+                            ui.label(RichText::new(crate::i18n::t("Picking on the screen")).strong());
+                            ui.checkbox(&mut self.settings.detect_objects, crate::i18n::t("Snap to buttons and menus"));
+                            ui.checkbox(&mut self.settings.show_magnifier, crate::i18n::t("Magnifier"));
+                            ui.checkbox(&mut self.settings.show_crosshair, crate::i18n::t("Crosshair"));
+                            if fixed {
+                                ui.separator();
+                                ui.horizontal(|ui| {
+                                    ui.label(crate::i18n::t("Size"));
+                                    ui.add(egui::DragValue::new(&mut self.settings.panel.fixed_w).range(16..=8000));
+                                    ui.label("x");
+                                    ui.add(egui::DragValue::new(&mut self.settings.panel.fixed_h).range(16..=8000));
+                                });
                             }
-                        }
+                            if tab == 2 {
+                                ui.separator();
+                                if self.settings.rec_format == crate::video::VideoFormat::Gif {
+                                    ui.add(egui::Slider::new(&mut self.settings.gif_fps, 2..=30).text("frames per second"));
+                                    ui.add(egui::Slider::new(&mut self.settings.gif_max_s, 5..=300).suffix(" s").text("longest"));
+                                } else {
+                                    ui.add(egui::Slider::new(&mut self.settings.video_fps, 1..=120).text("frames per second"));
+                                    ui.checkbox(&mut self.settings.video_hardware, crate::i18n::t("Use the graphics chip to encode"));
+                                }
+                            }
+                        });
                     })
                     .response
                     .on_hover_text(crate::i18n::t("More choices"));
@@ -196,9 +215,9 @@ impl SnagApp {
                 ui.end_row();
 
                 if tab == 2 {
-                    ui.label(RichText::new(crate::i18n::t("Format:")).color(pal().strong));
+                    centers[1] = ui.label(RichText::new(crate::i18n::t("Format:")).color(pal().strong)).rect.center().y;
                     let f = &mut self.settings.rec_format;
-                    egui::ComboBox::from_id_salt("p-format").width(230.0).selected_text(f.label()).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt("p-format").width(fields).truncate().selected_text(f.label()).show_ui(ui, |ui| {
                         for v in crate::video::VideoFormat::ALL {
                             if v.available() {
                                 ui.selectable_value(f, v, v.label());
@@ -206,40 +225,49 @@ impl SnagApp {
                         }
                     });
                     ui.end_row();
+                    return;
                 }
-                ui.label(RichText::new(crate::i18n::t("Effects:")).color(pal().strong));
+                centers[1] = ui.label(RichText::new(crate::i18n::t("Effects:")).color(pal().strong)).rect.center().y;
                 let p = &mut self.settings.panel;
                 let shown = p.effect.map(|e| e.label()).unwrap_or("None");
-                ui.add_enabled_ui(tab != 2, |ui| {
-                    egui::ComboBox::from_id_salt("p-fx").width(230.0).selected_text(shown).show_ui(ui, |ui| {
-                        ui.selectable_value(&mut p.effect, None, crate::i18n::t("None"));
-                        for e in Effect::ALL {
-                            ui.selectable_value(&mut p.effect, Some(e), e.label());
-                        }
-                    });
+                egui::ComboBox::from_id_salt("p-fx").width(fields).truncate().selected_text(shown).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut p.effect, None, crate::i18n::t("None"));
+                    for e in Effect::ALL {
+                        ui.selectable_value(&mut p.effect, Some(e), e.label());
+                    }
                 });
                 ui.end_row();
 
                 ui.label(RichText::new(crate::i18n::t("Share:")).color(pal().strong));
-                ui.add_enabled_ui(tab != 2, |ui| {
-                    egui::ComboBox::from_id_salt("p-share").width(230.0).selected_text(p.share.label()).show_ui(ui, |ui| {
-                        for s in PanelShare::ALL {
-                            ui.selectable_value(&mut p.share, s, s.label());
-                        }
-                    });
+                egui::ComboBox::from_id_salt("p-share").width(fields).truncate().selected_text(p.share.label()).show_ui(ui, |ui| {
+                    for s in PanelShare::ALL {
+                        ui.selectable_value(&mut p.share, s, s.label());
+                    }
                 });
                 ui.end_row();
+                if p.delay_on {
+                    ui.label(crate::i18n::t("Delay"));
+                    ui.horizontal(|ui| {
+                        ui.add(egui::DragValue::new(&mut p.delay_s).range(1..=120));
+                        ui.label(RichText::new(crate::i18n::t("seconds")).color(pal().dim));
+                    });
+                    ui.end_row();
+                }
             });
         });
 
         // ---- right: switches ----
-        let sw = Rect::from_min_size(full.min + vec2(458.0, 14.0), vec2(200.0, 160.0));
+        // Match the selection and format baselines even under fractional scaling.
+        let top = centers[0] - 11.0;
+        let sw = Rect::from_min_max(pos2(switches, top), pos2(switches + controls, full.bottom() - footer));
         ui.scope_builder(egui::UiBuilder::new().max_rect(sw), |ui| {
-            ui.spacing_mut().item_spacing.y = 9.0;
+            ui.spacing_mut().item_spacing.y = (centers[1] - centers[0] - 22.0).clamp(4.0, 18.0);
             let row = |ui: &mut egui::Ui, label: &str, on: &mut bool| {
                 ui.horizontal(|ui| {
-                    ui.set_width(196.0);
-                    ui.label(RichText::new(label).color(pal().strong));
+                    ui.set_width(controls - 4.0);
+                    ui.allocate_ui_with_layout(vec2(controls - 56.0, 22.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.add(egui::Label::new(RichText::new(label).color(pal().strong)).truncate());
+                    });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         switch(ui, on);
                     });
@@ -259,9 +287,9 @@ impl SnagApp {
                 row(ui, "Capture Cursor", &mut self.settings.include_cursor);
             }
             row(ui, "Time Delay", &mut self.settings.panel.delay_on);
-            if self.settings.panel.delay_on {
+            if tab == 2 && self.settings.panel.delay_on {
                 ui.horizontal(|ui| {
-                    ui.add_space(70.0);
+                    ui.add_space(if compact { 36.0 } else { 70.0 });
                     ui.add(egui::DragValue::new(&mut self.settings.panel.delay_s).range(1..=120));
                     ui.label(RichText::new(crate::i18n::t("seconds")).color(pal().dim));
                 });
@@ -292,7 +320,8 @@ impl SnagApp {
         if cr.clicked() {
             close = true;
         }
-        let big = Rect::from_center_size(pos2(full.max.x - 66.0, full.min.y + 100.0), vec2(100.0, 100.0));
+        let radius = if compact { 41.0 } else { 50.0 };
+        let big = Rect::from_center_size(pos2(full.right() - action_width / 2.0, full.top() + if compact { 88.0 } else { 100.0 }), Vec2::splat(radius * 2.0));
         let br = ui.interact(big, ui.scope_id().with("big"), Sense::click());
         // Reds that keep the white label readable (4.5:1); hover and press go darker.
         let fill = if tab == 3 && self.x.stream.snap.on_air() {
@@ -304,8 +333,8 @@ impl SnagApp {
         } else {
             CAPTURE_RED
         };
-        ui.painter().circle_filled(big.center() + vec2(0.0, 3.0), 50.0, Color32::from_black_alpha(70));
-        ui.painter().circle_filled(big.center(), 50.0, fill);
+        ui.painter().circle_filled(big.center() + vec2(0.0, 3.0), radius, Color32::from_black_alpha(70));
+        ui.painter().circle_filled(big.center(), radius, fill);
         let label = match tab {
             3 if self.x.stream.snap.phase != crate::stream::live::Phase::Idle => crate::i18n::t("Stop"),
             3 => crate::i18n::t("Go live"),
@@ -313,7 +342,7 @@ impl SnagApp {
             2 => "Record",
             _ => "Capture",
         };
-        ui.painter().text(big.center(), Align2::CENTER_CENTER, label, FontId::new(17.0, crate::fonts::fixed_family()), Color32::WHITE);
+        ui.painter().text(big.center(), Align2::CENTER_CENTER, label, FontId::new(if compact { 15.0 } else { 17.0 }, crate::fonts::fixed_family()), Color32::WHITE);
         let tip = if tab == 3 { crate::i18n::t("Start or stop the live stream") } else { label };
         if br.on_hover_text(tip).clicked() {
             if tab == 3 {
@@ -324,28 +353,30 @@ impl SnagApp {
         }
 
         // ---- bottom row ----
-        let bottom = Rect::from_min_max(pos2(full.min.x, full.max.y - 44.0), full.max);
+        let bottom = Rect::from_min_max(pos2(full.min.x, full.max.y - footer), full.max);
         ui.painter().line_segment([bottom.left_top(), bottom.right_top()], Stroke::new(1.0, pal().line));
-        ui.scope_builder(egui::UiBuilder::new().max_rect(bottom.shrink2(vec2(14.0, 8.0))), |ui| {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(bottom.shrink2(vec2(10.0, 6.0))), |ui| {
             ui.horizontal_centered(|ui| {
                 let mut run = None;
                 ui.menu_button(crate::i18n::t("Presets"), |ui| {
-                    if self.settings.presets.is_empty() {
-                        ui.label(RichText::new(crate::i18n::t("No presets yet")).color(pal().dim));
-                    }
-                    for (i, p) in self.settings.presets.iter().enumerate() {
-                        let keys = if p.combo.is_set() { p.combo.label() } else { String::new() };
-                        if ui.add(egui::Button::new(&p.name).shortcut_text(keys)).clicked() {
-                            run = Some(i);
+                    egui::ScrollArea::vertical().max_height(full.height() - 28.0).show(ui, |ui| {
+                        if self.settings.presets.is_empty() {
+                            ui.label(RichText::new(crate::i18n::t("No presets yet")).color(pal().dim));
+                        }
+                        for (i, p) in self.settings.presets.iter().enumerate() {
+                            let keys = if p.combo.is_set() { p.combo.label() } else { String::new() };
+                            if ui.add(egui::Button::new(&p.name).shortcut_text(keys)).clicked() {
+                                run = Some(i);
+                                ui.close();
+                            }
+                        }
+                        ui.separator();
+                        if ui.button(crate::i18n::t("Edit presets…")).clicked() {
+                            self.settings_open = true;
+                            self.settings_tab = crate::app::SettingsTab::Presets;
                             ui.close();
                         }
-                    }
-                    ui.separator();
-                    if ui.button(crate::i18n::t("Edit presets…")).clicked() {
-                        self.settings_open = true;
-                        self.settings_tab = crate::app::SettingsTab::Presets;
-                        ui.close();
-                    }
+                    });
                 });
                 if ui.button(" + ").on_hover_text(crate::i18n::t("Save these choices as a preset")).clicked() {
                     let preset = self.panel_as_preset();
@@ -363,7 +394,7 @@ impl SnagApp {
                     if ui.button(crate::tray::open_snagster_label()).clicked() {
                         open_editor = true;
                     }
-                    ui.label(RichText::new(crate::i18n::tr(&self.status)).color(pal().dim).size(11.5));
+                    ui.add(egui::Label::new(RichText::new(crate::i18n::tr(&self.status)).color(pal().dim).size(12.0)).truncate());
                     let snap = self.x.stream.snap.clone();
                     if snap.on_air() && crate::app::stream_ui::live_badge(ui, &snap).clicked() {
                         self.settings.panel.tab = 3;
@@ -396,12 +427,12 @@ impl SnagApp {
     }
 
     /// The Stream tab's choices: what goes out and where.
-    fn panel_stream_grid(&mut self, ui: &mut egui::Ui) {
+    fn panel_stream_grid(&mut self, ui: &mut egui::Ui, fields: f32, gap: f32) {
         use crate::app::stream_ui::service_name;
         use crate::i18n::t;
         use crate::stream::Source;
         let idle = self.x.stream.snap.phase == crate::stream::live::Phase::Idle;
-        egui::Grid::new("panel-stream-grid").num_columns(2).spacing(vec2(14.0, 14.0)).show(ui, |ui| {
+        egui::Grid::new("panel-stream-grid").num_columns(2).spacing(vec2(gap, gap + 2.0)).show(ui, |ui| {
             ui.label(RichText::new(t("Selection:")).color(pal().strong));
             let src = self.settings.stream.source.clone();
             let shown = match &src {
@@ -410,7 +441,7 @@ impl SnagApp {
             };
             let mut pick_area = false;
             ui.add_enabled_ui(idle, |ui| {
-                egui::ComboBox::from_id_salt("p-stream-src").width(230.0).selected_text(shown).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt("p-stream-src").width(fields).truncate().selected_text(shown).show_ui(ui, |ui| {
                     ui.selectable_value(&mut self.settings.stream.source, Source::Screen, t("Whole screen"));
                     if ui.selectable_label(matches!(src, Source::Area(..)), t("Pick an area…")).clicked() {
                         pick_area = true;
@@ -432,7 +463,7 @@ impl SnagApp {
             ui.end_row();
             ui.label(RichText::new(t("Service:")).color(pal().strong));
             ui.add_enabled_ui(idle, |ui| {
-                egui::ComboBox::from_id_salt("p-stream-service").width(230.0).selected_text(service_name(self.settings.stream.service)).show_ui(ui, |ui| self.service_menu(ui));
+                egui::ComboBox::from_id_salt("p-stream-service").width(fields).truncate().selected_text(service_name(self.settings.stream.service)).show_ui(ui, |ui| self.service_menu(ui));
             });
             ui.end_row();
             ui.label(RichText::new(t("Status:")).color(pal().strong));
@@ -668,7 +699,7 @@ mod tests {
 #[cfg(target_os = "linux")]
 #[test]
 fn compact_panel_preserves_native_size_at_one_and_bounds_fractional_scaling() {
-    assert_eq!(compact_zoom(1.0), 1.0);
-    assert_eq!(compact_zoom(1.45), 0.8);
-    assert_eq!(compact_zoom(2.0), 0.8);
+    assert_eq!(compact_scale(1.0), 1.0);
+    assert_eq!(compact_scale(1.45), 0.8);
+    assert_eq!(compact_scale(2.0), 0.8);
 }

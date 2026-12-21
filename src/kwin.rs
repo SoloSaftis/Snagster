@@ -296,7 +296,7 @@ impl TrayWindow {
 }
 
 fn tray_script(pid: u32, old: Mode, mode: Mode, native: f32, editor: eframe::egui::Vec2) -> String {
-    let size = crate::panel::PANEL_SIZE * crate::panel::compact_zoom(native);
+    let size = crate::panel::PANEL_SIZE * crate::panel::compact_scale(native);
     format!(r#"(function () {{
     for (const w of workspace.windowList()) {{
         if (w.pid !== {pid} || !w.normalWindow || !(w.caption === "Snagster" || w.caption.endsWith(" – Snagster"))) continue;

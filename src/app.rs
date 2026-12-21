@@ -5904,10 +5904,8 @@ impl SnagApp {
         if self.panel_maximized {
             ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
         }
-        // Zoom applies next frame. Size this frame using the current scale.
-        let zoom = crate::panel::compact_zoom(ppp);
-        let size = crate::panel::PANEL_SIZE * (zoom / ctx.zoom_factor());
-        ctx.set_zoom_factor(zoom);
+        // Keep menus, native dialogs and the editor at the desktop scale.
+        let size = crate::panel::PANEL_SIZE * crate::panel::compact_scale(ppp);
         let at = capture::cursor_pos().unwrap_or((0, 0));
         let mons = capture::monitors();
         let m = mons
@@ -5952,18 +5950,16 @@ impl SnagApp {
             return;
         }
         self.panel_open = false;
-        let zoom = ctx.zoom_factor();
-        ctx.set_zoom_factor(1.0);
         ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(true));
-        ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(MIN_SIZE / zoom));
+        ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(MIN_SIZE));
         if !UI_TEST.load(Ordering::Relaxed) {
             ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(egui::WindowLevel::Normal));
         }
         let ppp = ctx.input(|i| i.viewport().native_pixels_per_point).unwrap_or(1.0);
         let (pos, size) = self.panel_restore.take().unwrap_or((pos2(120.0 * ppp, 80.0 * ppp), self.normal_size.unwrap_or(vec2(1280.0, 800.0))));
         let size = if size.x < MIN_SIZE.x || size.y < MIN_SIZE.y { vec2(1280.0, 800.0) } else { size };
-        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size / zoom));
-        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos2(pos.x / ppp / zoom, pos.y / ppp / zoom)));
+        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos2(pos.x / ppp, pos.y / ppp)));
         if std::mem::take(&mut self.panel_maximized) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
         }

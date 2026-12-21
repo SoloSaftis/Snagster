@@ -1,6 +1,6 @@
 Capture your screen, mark it up, record it. Everything runs on your own computer.
 
-**New in 0.10.15**  On KDE Wayland the tray panel opens compact, stays out of the taskbar and disappears before capture. The hide-window setting now applies on KDE Wayland too. Native KDE installs skip the standard Squash effect for tray transitions at launch. Settings opens separately. Choose Open Snagster for the full app.
+**New in 0.10.16**  On KDE Wayland the tray panel opens compact, stays out of the taskbar and disappears before capture. The hide-window setting now applies on KDE Wayland too. Native KDE installs skip the standard Squash effect for tray transitions at launch. Settings opens separately. Choose Open Snagster for the full app.
 
 **Also included**  On Linux, press Print Screen during recording or streaming to take a still of the outgoing video. Ctrl+Print Screen requests a separate desktop capture. Left-click the Linux or Windows tray icon for Screenshot, Record and Live. Open Snagster continues on the selected tab. The compact panel fits scaled Linux displays and opens in the lower-right corner on KDE Wayland. Closing to the tray on KDE Wayland removes the window from the taskbar and Alt+Tab. Choose Quit to exit.
 
