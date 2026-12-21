@@ -55,7 +55,10 @@ pub(crate) fn serve() -> Option<()> {
     // SAFETY: signatures follow Tesseract 5 capi.h. The handle is confined to
     // this process and thread. Keep the library loaded until the handle is gone.
     unsafe {
-        let lib = libloading::Library::new("libtesseract.so.5").ok()?;
+        // OpenMP can still have worker threads parked in libgomp after
+        // TessBaseAPIDelete. Keep the library mapped until process exit.
+        static LIB: std::sync::OnceLock<Option<libloading::Library>> = std::sync::OnceLock::new();
+        let lib = LIB.get_or_init(|| libloading::Library::new("libtesseract.so.5").ok()).as_ref()?;
         let create = lib.get::<unsafe extern "C" fn() -> Api>(b"TessBaseAPICreate").ok()?;
         let init = lib.get::<unsafe extern "C" fn(Api, *const c_char, *const c_char) -> c_int>(b"TessBaseAPIInit3").ok()?;
         let mode = lib.get::<unsafe extern "C" fn(Api, c_int)>(b"TessBaseAPISetPageSegMode").ok()?;
