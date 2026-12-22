@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Snagster: capture your screen, mark it up, record it, share it</title>
+<meta name="description" content="Snagster captures your screen, lets you mark it up, records video with sound and streams live. Windows, Mac and Linux, works offline, free and open source.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="icon.png" type="image/png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#"><img src="icon.png" alt="" width="28" height="28">Snagster</a>
+  <nav aria-label="On this page">
+    <a href="#what">What it does</a>
+    <a href="#private">Privacy</a>
+    <a href="#start">Get it</a>
+    <a href="https://github.com/SoloSaftis/Snagster">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero">
+    <p class="kicker">Version 0.10.18 · Windows · Mac · Linux · free and open source</p>
+    <h1>Capture your screen, mark it up,<br>record it, share it.</h1>
+    <p class="lead">Snagster takes screenshots, lets you draw arrows, boxes and steps on them, records video with sound and goes live, all from one small program on your own computer. It works offline and speaks 86 languages.</p>
+    <p class="actions">
+      <a class="button main" href="https://github.com/SoloSaftis/Snagster/releases/latest">Download</a>
+      <a class="button" href="https://github.com/SoloSaftis/Snagster">See the source</a>
+    </p>
+    <figure class="shot">
+      <img src="snagster.png" width="1080" height="740" alt="Snagster's Screenshot tab: the ribbon at the top, drawing tools on the left, a sample picture with an arrow, numbered steps and a speech bubble in the middle, and colour and size options on the right.">
+      <figcaption>The editor with a sample picture: arrows, numbered steps and a speech bubble.</figcaption>
+    </figure>
+  </section>
+
+  <section id="what" class="band">
+    <h2>What it does</h2>
+    <div class="grid">
+      <article>
+        <h3>Capture anything</h3>
+        <p>Press Print Screen, then drag an area or click a window, button or menu. Or take the whole screen, all screens, a fixed size, or a circle, lasso, star or heart. Scrolling capture stitches a long web page or document into one picture.</p>
+      </article>
+      <article>
+        <h3>Mark it up</h3>
+        <p>Arrows, boxes, text in any of your fonts, speech bubbles, numbered steps, over 1,300 colour emojis, highlighter, spotlight, magnifier, blur and smart redact for private details. Then crop, cut out, add borders, shadows or torn edges.</p>
+      </article>
+      <article>
+        <h3>Record with sound</h3>
+        <p>MP4 or WMV at 1 to 120 frames per second, with the computer's sound, your microphone or both. The graphics chip does the encoding where it can. Small GIFs, a replay buffer for the last 30 to 120 seconds, and step-by-step guides as PDF, Word or web pages.</p>
+      </article>
+      <article>
+        <h3>Studio and going live</h3>
+        <p>Build scenes from screens, windows, pictures and text, each with its own sound and a mixer. Stream to Twitch, YouTube, Kick, Facebook Live, Restream or your own RTMP server, to up to five at once. Streaming is new in 0.10 and not yet tried against the real services.</p>
+      </article>
+      <article>
+        <h3>Grab text and keep it all</h3>
+        <p>Copy text out of a picture or a screen selection on Windows and Linux. Every capture lands in the Library, searchable by date, program and tags, and it works from your OneDrive or Dropbox folder.</p>
+      </article>
+      <article>
+        <h3>For AI apps</h3>
+        <p>Snagster is an MCP server with 82 tools, so AI apps such as Claude, ChatGPT, Cursor, VS Code or a local model can capture, mark up, read text, record and go live. The server only listens on your own computer.</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="private" class="split">
+    <div>
+      <h2>Your pictures stay on your computer</h2>
+      <p>Snagster has no accounts, no analytics, no telemetry and no advertising. It sends nobody your pictures, recordings, text or settings.</p>
+    </div>
+    <ul class="checks">
+      <li>Captures, recordings and settings stay in folders on your computer. A crash report never leaves it unless you send it to someone yourself.</li>
+      <li>Snagster goes online only to look for a new version once a day, which you can switch off, and when you start a live stream. Then the video goes to the services you chose.</li>
+      <li>Stream keys are kept encrypted on Windows, in the Keychain on Mac and in a file only you can read on Linux, never in the settings file.</li>
+      <li>It sees your screen only when you capture, record or stream, and your microphone only when you record or stream with it. <a href="https://github.com/SoloSaftis/Snagster/blob/main/PRIVACY.md">Read the privacy policy</a>.</li>
+    </ul>
+  </section>
+
+  <section id="start" class="band">
+    <h2>Get it</h2>
+    <ol class="steps">
+      <li><b>Windows 10 or 11:</b> download <code>Snagster-windows-x64-portable.zip</code> from the <a href="https://github.com/SoloSaftis/Snagster/releases/latest">latest release</a>, open the folder and double-click Snagster. Or get it from the <a href="https://apps.microsoft.com/detail/9MVZGNTS547Z">Microsoft Store</a>, which keeps it up to date.</li>
+      <li><b>Mac with an Apple chip</b> (M1 or newer): download <code>Snagster-macos-arm64.zip</code>, drag Snagster to Applications, then allow it under System Settings → Privacy &amp; Security → Screen Recording.</li>
+      <li><b>Linux (x86-64):</b> pick the <a href="https://github.com/SoloSaftis/Snagster#install-on-linux-x86-64">package for your distribution</a> (Debian or Ubuntu, Fedora, Arch), or the AppImage or Flatpak. Open Snagster from your apps menu and approve screen sharing when your desktop asks.</li>
+      <li><b>Press Print Screen</b> and drag over what you want. Choose Record or Live from Home for video.</li>
+    </ol>
+    <p class="muted">The app is not signed yet, so Windows and Mac may warn you the first time: on Windows click More info, then Run anyway; on Mac click Open Anyway under Privacy &amp; Security. The Store edition does not ask. On Linux, use an up-to-date desktop with PipeWire and the desktop portal; scrolling capture needs an X11 session for now, and hardware encoding with VA-API and NVENC on Linux has not been tried on real hardware yet.</p>
+  </section>
+
+  <section class="split">
+    <div>
+      <h2>Licence</h2>
+      <p>Snagster is free and open source under the MIT licence or the Apache 2.0 licence, at your option. Its icons come from Phosphor (MIT) and the fonts for other scripts from Noto (SIL Open Font License). It is written with an AI coding assistant; the repository lists which parts.</p>
+    </div>
+    <p class="actions end"><a class="button" href="https://github.com/SoloSaftis/Snagster/blob/main/LICENSE-MIT">MIT licence</a> <a class="button" href="https://github.com/SoloSaftis/Snagster/blob/main/LICENSE-APACHE">Apache 2.0</a></p>
+  </section>
+</main>
+
+<footer>
+  <p>Snagster by SoloSaftis · <a href="https://github.com/SoloSaftis/Snagster">GitHub</a> · <a href="https://github.com/SoloSaftis/Snagster/issues">Report a problem</a></p>
+  <p class="muted">Windows, Microsoft Store, Mac, Twitch, YouTube, Kick, Facebook Live, Restream, OneDrive, Dropbox, Claude, ChatGPT, Cursor and VS Code are names of their makers; Snagster is not made by them.</p>
+</footer>
+</body>
+</html>
